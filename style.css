@@ -73,6 +73,7 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 .panel .row > * { flex: 1; }
 .foot { display: flex; justify-content: space-between; }
 #version { margin-left: auto; color: #5a6480; }
+#sends { font-size: 18px; line-height: 1.2; color: #5a6480; }
 #tuning { display: grid; gap: 14px; }
 #worlds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 #worlds button { display: grid; justify-items: center; gap: 2px; padding: 8px 0 4px; font-size: clamp(17px, 5vw, 20px); line-height: 1; }

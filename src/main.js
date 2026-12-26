@@ -9,6 +9,7 @@ import { LOOKS } from './looks.js';
 import { ICONS } from './sprites.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
+import { Stats } from './stats.js';
 
 const $ = (id) => document.getElementById(id);
 // Set on the copies made for testers by tools/playtest.js, such as "Playtest 1".
@@ -19,11 +20,7 @@ const store = {
   set(key, value) { try { localStorage.setItem(`${saves}:${key}`, JSON.stringify(value)); } catch { /* private mode */ } },
 };
 
-// Kept for the test report.
-const errors = [], pace = { frames: 0, time: 0, slow: 0 };
-const note = (message) => { if (message && errors.length < 5 && !errors.includes(message)) errors.push(message); };
-window.addEventListener('error', (e) => note(e.message));
-window.addEventListener('unhandledrejection', (e) => note(String(e.reason?.message || e.reason)));
+const stats = new Stats(store, playtest || 'development', document.documentElement.dataset.collector);
 
 // ---- Config: defaults plus whatever was tuned on this device
 const TUNING = 'tuning-3'; // bump when the physics change so much that old values mislead
@@ -44,9 +41,12 @@ try {
   renderer = new Renderer($('view'));
 } catch (error) {
   console.error(error);
+  stats.error(error);
   $('how').textContent = 'This game needs WebGL2, which this browser does not offer. Try a current version of Safari, Chrome or Firefox.';
   $('play').hidden = true;
 }
+
+stats.describe(renderer);
 
 // ---- Screens: demo (behind the title), play, upgrade, pause, results
 let screen = 'demo';
@@ -96,6 +96,7 @@ function dropIn() {
   callout(sim.world.title, `Level ${sim.stage + 1}`, 'small');
   owed = 0;
   waiting = true;
+  stats.begin(sim, runs);
   show('play');
 }
 
@@ -154,6 +155,7 @@ function offerUpgrades() {
 
 function take(id) {
   const { flatHalf, radius } = sim.c;
+  stats.pick(id, sim.choices);
   sim.choose(id);
   const to = [sim.c.flatHalf, sim.c.radius];
   growing = to[0] !== flatHalf || to[1] !== radius ? { from: [flatHalf, radius], to, t: 0 } : null;
@@ -213,6 +215,7 @@ $('kitClear').onclick = () => {
 function pause() { if (screen === 'play') show('pause'); }
 
 function finish() {
+  stats.finish(sim);
   const record = sim.score > best && !testing;
   if (record) store.set(bestKey(), (best = sim.score));
   const next = WORLDS[(start + sim.stage + 1) % WORLDS.length];
@@ -269,7 +272,7 @@ let cameFrom = 'pause';
 function report() {
   const upgrades = Object.entries(sim.levels).map(([id, n]) => `${nameIn(sim.world, id)}${n > 1 ? ` ×${n}` : ''}`);
   const device = /iPhone|iPad|Android|Windows|Macintosh|Linux/.exec(navigator.userAgent)?.[0] || 'Unknown device';
-  const fps = pace.time ? `${Math.round(pace.frames / pace.time)} frames a second, ${Math.round((100 * pace.slow) / pace.frames)}% slow` : 'frame rate unknown';
+  const fps = stats.fps ? `${stats.fps} frames a second, ${stats.slow}% slow` : 'frame rate unknown';
   return [
     `That's good pipe, ${playtest || 'development version'}`,
     '', $('thoughts').value.trim() || '(no comments)', '',
@@ -278,7 +281,7 @@ function report() {
     ...runStats().map(([a, b]) => `${a}: ${b}`),
     `Upgrades: ${upgrades.join(', ') || 'none'}`,
     `Device: ${device}, ${innerWidth}×${innerHeight}, ${fps}, drawn at ×${Math.min(devicePixelRatio || 1, renderer.maxRatio).toFixed(1)}`,
-    `Problems: ${errors.join('; ') || 'none'}`,
+    `Problems: ${stats.visit.errors.map((e) => e.text).join('; ') || 'none'}`,
   ].join('\n');
 }
 for (const id of ['tellPause', 'tellResults']) $(id).onclick = () => { cameFrom = screen; $('reportText').hidden = true; show('feedback'); };
@@ -302,6 +305,7 @@ $('tellCopy').onclick = async () => {
   setTimeout(() => { $('tellCopy').textContent = 'Copy feedback'; }, 4000);
 };
 $('version').textContent = playtest;
+$('sends').hidden = !stats.on;
 $('tuning').hidden = Boolean(playtest);
 
 $('play').onclick = $('again').onclick = $('restart').onclick = ride;
@@ -463,10 +467,10 @@ function autopilot() {
 // ---- Loop: fixed simulation steps, one draw per frame
 let last = 0, owed = 0, lastDir = 0;
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000 || 0);
+  const gap = (now - last) / 1000 || 0, dt = Math.min(0.1, gap);
   last = now;
   requestAnimationFrame(frame); // first, so that one bad frame does not end the game
-  if (screen === 'play' && dt && dt < 0.1) { pace.frames++; pace.time += dt; if (dt > 0.03) pace.slow++; }
+  if (screen === 'play' && !waiting) stats.frame(gap, sim);
   renderer.pace(dt);
   renderer.cam.lift = screen === 'demo' ? Math.min(0.35, $('start').offsetHeight / innerHeight / 2) : 0;
   if (screen === 'play') grow(dt);
