@@ -27,6 +27,7 @@ export class View {
     this.trail = [];
     this.glow = 0;
     this.cue = null;
+    this.spot = null; // where the meter was last drawn, from the camera
     this.verdict = null; // the cue, stopped where the player acted
     this.turnS = 1;
     this.lipHit = 0;
@@ -38,9 +39,10 @@ export class View {
 
   event(e, sim) {
     if (e.type === 'act') {
-      // Held still on screen from here on, whatever the rider and camera do.
-      const [x, y] = meterSpot(this.place(sim));
-      this.verdict = { t: e.off, w: sim.windows(e.jump, sim.z + sim.c.forwardSpeed * e.off), jump: e.jump, quality: e.quality, age: 0, x: x - this.cam.x, y: y - this.cam.y };
+      // Held where it was last drawn, whatever the rider and camera do next.
+      const seen = this.cue?.jump === e.jump ? this.cue.t : e.off - sim.c.screenDelay;
+      const [x, y] = this.spot || meterSpot(this.place(sim)).map((v, i) => v - (i ? this.cam.y : this.cam.x));
+      this.verdict = { t: e.off, seen, wide: this.cam.wide, w: sim.windows(e.jump, sim.z + sim.c.forwardSpeed * e.off), jump: e.jump, quality: e.quality, age: 0, x, y };
     }
     // Steering again before the lip can still change a jump; the launch has the last word.
     if (e.type === 'launch' && this.verdict?.jump) this.verdict.quality = e.quality;
@@ -179,6 +181,18 @@ export class View {
     cam.wide = 1 + this.rush * 0.16 + this.zoom * 0.28;
     this.shake *= Math.exp(-dt * 9);
     cam.shake = this.shake;
+    if (this.cue) {
+      const [mx, my] = meterSpot([x, y]);
+      this.spot = [mx - cam.x, my - cam.y];
+    }
+  }
+
+  /** Where to draw something so it stays put on screen, and its size, as the view widens. */
+  pin({ x, y, wide }) {
+    const { pitch } = this.cam, c = Math.cos(pitch), s = Math.sin(pitch), away = 8.9; // metres from camera to meter
+    const depth = away * c - y * s, up = ((y * c + away * s) / depth) * (this.cam.wide / wide);
+    const y1 = (away * (up * c - s)) / (c + up * s), k = ((away * c - y1 * s) / depth) * (this.cam.wide / wide);
+    return [this.cam.x + x * k, this.cam.y + y1, k];
   }
 
   /** What the player should do next, gone as soon as they have done it. */
@@ -208,7 +222,7 @@ export class View {
       sprites: (r) => { this.props(r, sim); this.stars(r, sim); this.rider(r, sim); this.sparks(r, sim); },
       overlay: (r) => {
         const v = this.verdict;
-        if (v) drawVerdict(this.cueStyle, r, v, v.x + this.cam.x, v.y + this.cam.y, this.calm);
+        if (v) drawVerdict(this.cueStyle, r, v, ...this.pin(v), this.calm);
         else drawCue(this.cueStyle, r, this.cue, sim.c, this.place(sim));
       },
     };

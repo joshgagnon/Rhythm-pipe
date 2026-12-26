@@ -123,7 +123,7 @@ void main() {
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.cam = { x: 0, y: 4, shake: 0, wide: 1, lift: 0 };
+    this.cam = { x: 0, y: 4, shake: 0, wide: 1, lift: 0, pitch: 0.3 };
     this.maxRatio = MAX_RATIO;
     this.frames = this.spent = 0; // since resolution was last judged
     this.before = null; // what it was like before the last change
@@ -319,6 +319,7 @@ export class Renderer {
     const ty = Math.max(0.47 / aspect, 0.6) * this.cam.wide, tx = ty * aspect;
     // Portrait has height to spare, so lift the action clear of the thumbs.
     const pitch = aspect < 1 ? 0.3 : 0.2, c = Math.cos(pitch), s = Math.sin(pitch);
+    this.cam.pitch = pitch;
     const shake = this.cam.shake;
     const ex = this.cam.x + (Math.random() - 0.5) * shake, ey = this.cam.y + (Math.random() - 0.5) * shake, ez = 9.5;
     const near = 0.5, far = 3200, A = (far + near) / (far - near), D = (-2 * far * near) / (far - near);

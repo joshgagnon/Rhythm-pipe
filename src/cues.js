@@ -33,6 +33,10 @@ function circle(r, x, y, z, radius, thick, color) {
 }
 
 const LEAD = 0.5, TAIL = 0.2; // seconds shown before and after the moment
+const WIDE = 4.2;
+const clampT = (t) => Math.max(-TAIL, Math.min(LEAD, t));
+/** How far right of the bar's centre a time falls, at size 1. */
+const along = (t) => (LEAD - clampT(t)) * (WIDE / (LEAD + TAIL)) - WIDE / 2;
 
 /**
  * A bar with a marker running along it; the wide band is good, the bright one perfect.
@@ -40,14 +44,14 @@ const LEAD = 0.5, TAIL = 0.2; // seconds shown before and after the moment
  */
 function bar(r, cue, cx, cy, { k = 1, alpha = 1, band, marker }) {
   const { perfect, good, goodLate } = cue.w;
-  const wide = 4.2 * k, per = wide / (LEAD + TAIL), left = cx - wide / 2, at = (t) => left + (LEAD - t) * per;
+  const wide = WIDE * k, per = wide / (LEAD + TAIL), left = cx - wide / 2, at = (t) => left + (LEAD - t) * per;
   const fade = (color) => [color[0], color[1], color[2], alpha];
   const span = (t0, t1, z, color) => r.billboard((at(t0) + at(t1)) / 2, cy, z, at(t1) - at(t0), 0.5 * k, null, fade(color));
   r.billboard(cx, cy, 0.6, wide + 0.16, 0.5 * k + 0.16, null, fade(INK));
   span(LEAD, -TAIL, 0.61, PALE);
   span(good, -goodLate, 0.62, cue.jump ? [1, 0.7, 0.58] : [0.76, 0.7, 0.97]);
   span(perfect, -perfect, 0.63, band);
-  const m = at(Math.max(-TAIL, Math.min(LEAD, cue.t)));
+  const m = at(clampT(cue.t));
   r.billboard(m, cy, 0.64, 0.24 * k, 1.1 * k, null, fade(INK));
   r.billboard(m, cy, 0.65, 0.24 * k - 0.13, 1.1 * k - 0.13, null, fade(marker));
 }
@@ -131,12 +135,18 @@ const VERDICTS = {
 
 export const verdictTime = (quality) => VERDICTS[quality].time;
 
-/** The cue stopped where the player acted. verdict: { t, w, jump, quality, age }, at x, y. */
-export function drawVerdict(style, r, verdict, x, y, calm) {
+/**
+ * The cue stopped where the player acted. verdict: { t, seen, w, jump, quality, age }.
+ * t is the graded moment, seen the slightly later one the marker had been drawn at.
+ * x, y, scale: where the bar was. The marker holds still; the bar settles around it.
+ */
+export function drawVerdict(style, r, verdict, x0, y, scale, calm) {
   const { quality, age } = verdict, v = VERDICTS[quality], perfect = quality === 'perfect';
   // Snap past full size, then settle. Perfect overshoots the most.
   const grow = calm ? 1 : Math.min(1, age / 0.07), settle = calm ? 0 : Math.max(0, 1 - Math.max(0, age - 0.07) / 0.14);
-  const k = 1 + (v.k - 1) * grow + (perfect ? 0.3 : 0.06) * grow * settle;
+  const k = (1 + (v.k - 1) * grow + (perfect ? 0.3 : 0.06) * grow * settle) * scale;
+  const shift = calm ? 1 : Math.min(1, age / 0.12), t = verdict.seen + (verdict.t - verdict.seen) * shift;
+  const x = style === 'meter' ? x0 + along(verdict.seen) * scale - along(t) * k : x0;
   const alpha = Math.max(0, Math.min(1, (v.time - age) / 0.18));
   if (perfect) {
     // A burst of rays from behind the bar.
@@ -149,7 +159,7 @@ export function drawVerdict(style, r, verdict, x, y, calm) {
       r.billboard(px, py, 0.51, long, 0.18, null, [NOW[0], NOW[1], NOW[2], alpha], roll);
     }
   }
-  if (style === 'meter') bar(r, verdict, x, y, { k, alpha, band: perfect ? NOW : base(verdict), marker: v.marker });
+  if (style === 'meter') bar(r, { ...verdict, t }, x, y, { k, alpha, band: perfect ? NOW : base(verdict), marker: v.marker });
   const uv = LABELS[quality], size = PX * (perfect ? 0.8 : 0.72) * k;
   // Below the bar, so it never hides the rider.
   r.billboard(x, y - 0.55 * k - uv[3] * size * 0.5 - 0.12, 0.7, uv[2] * size, uv[3] * size, uv, [1, 1, 1, alpha]);
