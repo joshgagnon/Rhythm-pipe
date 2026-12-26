@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en" data-playtest="Playtest 1, 87e7ade" data-collector="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>That's good pipe</title>
+<meta name="claude:search" content="That's good pipe: a pixel-art snowboard half pipe game for phones and keyboards. Touch anywhere for a floating stick, steer left and right in rhythm to build speed, let go at the lip to jump, then slide to spin and tap to grab for points before landing. Changing ground tightens the timing, and big jumps reveal stars to collect. Level up during a run to pick one of three upgrades, from a wider pipe to an auto blaster and skis, and carry them through five levels: alpine snow, a concrete city skatepark, a forest dirt track, the deep sea and a space station. 3D pipe with 2D sprites. Also: halfpipe, snowboarding, skateboarding, BMX, arcade trick game.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+10&display=swap">
+<link rel="stylesheet" href="87e7ade/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Half pipe"></canvas>
+
+<div id="touch"></div>
+<div id="stick" hidden><i></i></div>
+
+<header id="hud">
+  <div id="xp"><i></i><b></b></div>
+  <div id="progress"><i></i></div>
+  <div class="row">
+    <div><output id="score">0</output><span id="flow"></span></div>
+    <button id="pause" aria-label="Pause"><svg viewBox="0 0 9 9"><path d="M2 1h2v7H2zM5 1h2v7H5z"/></svg></button>
+  </div>
+  <div id="gauge"><i></i><b>Jump</b></div>
+  <span id="ground"></span>
+</header>
+
+<div id="callout" aria-live="polite"></div>
+<p id="hint"></p>
+
+<section class="panel" id="start">
+  <h1>That's good pipe</h1>
+  <p id="how">Slide your thumb left and right in time with the bar to build speed. Let go at the top to jump, then slide to spin and tap to grab. Straighten up before you land.</p>
+  <div id="worlds"></div>
+  <button class="main" id="play">Drop in</button>
+  <div class="foot"><p id="bestLine"></p><p id="version"></p></div>
+  <p id="sends" hidden>This test version sends play stats, device type and errors to its developer. No names or locations.</p>
+</section>
+
+<section class="panel" id="menu" hidden>
+  <h2>Paused</h2>
+  <button class="main" id="resume">Resume</button>
+  <div class="row"><button id="restart">Restart</button><button id="leave">Levels</button><button id="sound">Sound: on</button></div>
+  <details id="kitBox">
+    <summary>Test any upgrade</summary>
+    <ul id="kit"></ul>
+    <p>These stay on for new runs until you clear them. Test scores are not kept as your best.</p>
+    <button id="kitClear">Clear all upgrades</button>
+  </details>
+  <h3>Upgrades</h3>
+  <p id="noBuild">None yet. Fill the purple bar and land to pick one.</p>
+  <ul id="build"></ul>
+  <h3>This run</h3>
+  <dl id="runStats"></dl>
+  <button id="tellPause">Give feedback</button>
+  <div id="tuning">
+  <h3>Timing cue</h3>
+  <div class="cues"></div>
+  <details id="tune">
+    <summary>Tune the physics</summary>
+    <div id="sliders"></div>
+    <div class="row"><button id="copy">Copy values</button><button id="defaults">Reset values</button></div>
+    <textarea id="values" readonly hidden rows="4" aria-label="Changed values"></textarea>
+  </details>
+  </div>
+</section>
+
+<section class="panel" id="upgrade" hidden>
+  <h2>Pick an upgrade</h2>
+  <div id="cards"></div>
+</section>
+
+<section class="panel" id="results" hidden>
+  <h2 id="done"></h2>
+  <output id="total">0</output>
+  <dl id="stats"></dl>
+  <button class="main" id="next"></button>
+  <div class="row"><button id="again">Start over</button><button id="levels">Levels</button><button id="tellResults">Feedback</button></div>
+</section>
+
+<section class="panel" id="feedback" hidden>
+  <h2>How was it?</h2>
+  <label for="thoughts">What was fun? What was confusing? Did it lag?</label>
+  <textarea id="thoughts" rows="5"></textarea>
+  <p>Your stats, upgrades, screen size and frame rate are added. Send it to whoever sent you the game.</p>
+  <button class="main" id="tellShare">Send feedback</button>
+  <button id="tellCopy">Copy feedback</button>
+  <textarea id="reportText" readonly hidden rows="6" aria-label="Your feedback"></textarea>
+  <button id="tellBack">Back</button>
+</section>
+
+<script type="module" src="87e7ade/src/main.js"></script>
+</body>
+</html>
