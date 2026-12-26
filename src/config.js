@@ -20,8 +20,8 @@ export const DEFAULTS = {
   // the number for progression to grow.
   window: 1,
   goodSize: 1, // scales the good zone
-  easyStart: 1.25, // wider by this much until the first landing
-  tighten: 0.4, // share of the window lost by the time jumps reach tightenAt metres
+  easyStart: 0.8, // share of the ground's window to begin with
+  tighten: 0.25, // share of that lost by the time jumps reach tightenAt metres
   tightenAt: 12,
   leanest: 0.016, // never narrower than this, about one frame either side
   switchTime: 0.35, // after letting go for a switch, how long to reach the other side
@@ -47,6 +47,7 @@ export const DEFAULTS = {
   hangSpeed: 5, // the float covers vertical speeds below this
   spinRate: 600,
   spinAccel: 4500,
+  spinPoints: 1, // multiplies points for spinning
   spinAssist: 120, // pull towards the nearest 180 when not steering
   minGrab: 0.2,
   grabTime: 0.4, // how long one tap holds a grab; keep the finger down for longer
@@ -62,23 +63,40 @@ export const DEFAULTS = {
   // Levelling up: landings fill the bar, then pick one of three upgrades (upgrades.js)
   xpFirst: 45, // for the first upgrade
   xpMore: 18, // extra for each one after
+  xpSteady: 10, // and after this many, a third as much extra
   pointsMul: 1,
 
   // Spectators in the way: off until the upgrades turn them on
   tumbleEvery: 0, // seconds between spectators falling in, 0 for never
   shootEvery: 0, // seconds between shots, 0 for never
+  cannonReach: 0, // metres either side of a shot that go down with it
+  shockCount: 0, // spectators knocked in by a big clean landing
+  shockFrom: 4, // how high the jump has to be
   hitPoints: 300,
   shotPoints: 70,
 
+  // Thrown by the crowd after a perfect jump, see upgrades.js
+  boostChance: 0,
+  boostSpeed: 1.1, // a speed boost multiplies landing speed by this
+  boostPoints: 500,
+  boostWindow: 1.5, // a zone boost widens the timing by this
+  boostJumps: 3, // for this many landings
+
+  // Each level finished makes the next one harder
+  stageWindow: 0.95,
+  stageDrag: 1.06,
+  stageStars: 1.5, // metres higher
+
   // Landing
+  saves: 0, // bails turned into rough landings, per level
   landClean: 22,
   landSketchy: 55,
   sketchyKeep: 0.75,
   bailTime: 1.1,
 };
 
-// Snow conditions. window: seconds either side of the exact moment that count as
-// perfect. drag: multiplies drag, so ice is hard but fast. kind: look, see renderer.js.
+// Conditions on the snow level; worlds.js has the others. window: seconds either side of the exact moment that count as
+// perfect. drag: multiplies drag, so ice is hard but fast. kind: look, see looks.js.
 export const SNOW = {
   powder: { name: 'Powder', window: 0.045, drag: 1.12, kind: 0 },
   groomed: { name: 'Groomed', window: 0.034, drag: 1, kind: 1 },
@@ -96,6 +114,7 @@ export const TUNABLES = [
   ['drag', 'Drag', 0, 0.04, 0.0005],
   ['pumpPerfectBoost', 'Perfect push boost', 0, 2.5, 0.05],
   ['window', 'Perfect window size', 0.4, 3, 0.1],
+  ['easyStart', 'Window at the start', 0.5, 1.5, 0.05],
   ['tighten', 'Tighter with height', 0, 0.8, 0.05],
   ['lead', 'Act this early', 0, 0.08, 0.01],
   ['popPerfectMul', 'Perfect jump power', 1, 1.5, 0.01],

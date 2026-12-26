@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP, surfaceAt, lipS } from '../src/sim.js';
 import { DEFAULTS, SNOW } from '../src/config.js';
+import { WORLDS } from '../src/worlds.js';
+import { LOOKS } from '../src/looks.js';
+import { ICONS, buildAtlas } from '../src/sprites.js';
 import { UPGRADES, offer } from '../src/upgrades.js';
 import { View } from '../src/view.js';
 import { play, hold } from './bots.js';
@@ -202,8 +205,8 @@ test('harder snow has a smaller perfect window', () => {
   for (let seed = 1; seed < 9; seed++) {
     const sim = new Sim({ ...DEFAULTS });
     sim.reset(seed * 7919);
-    assert.equal(sim.snowAt(0), SNOW.groomed);
-    for (let z = 0; z < DEFAULTS.runLength; z += 10) seen.add(sim.snowAt(z).name);
+    assert.equal(sim.groundAt(0), SNOW.groomed);
+    for (let z = 0; z < DEFAULTS.runLength; z += 10) seen.add(sim.groundAt(z).name);
   }
   assert.equal(seen.size, 4);
 });
@@ -217,7 +220,7 @@ test('perfect is as wide after the moment as before it', () => {
       return { dir: left - s.c.lead <= off ? 0 : 1, grab: null };
     }, (s) => s.mode === 'air').find((e) => e.type === 'act').quality;
   };
-  assert.deepEqual([0.09, 0.025, 0, -0.025, -0.09, -0.16].map(at), ['good', 'perfect', 'perfect', 'perfect', 'good', 'late']);
+  assert.deepEqual([0.09, 0.018, 0, -0.018, -0.09, -0.16].map(at), ['good', 'perfect', 'perfect', 'perfect', 'good', 'late']);
 });
 
 test('the verdict is what the bar showed: its marker never moves back', () => {
@@ -321,12 +324,23 @@ test('upgrades come at landings, three different ones at a time, and freeze the 
   assert.ok(sim.t > t);
 });
 
-test('skis need a maxed board, and are then always on offer', () => {
-  const any = () => 0.5;
-  assert.ok(!offer({ board: 3 }, any).includes('skis'));
-  for (const r of [0, 0.3, 0.99]) assert.ok(offer({ board: 4 }, () => r).includes('skis'));
-  assert.ok(!offer({ board: 4, skis: 1 }, any).includes('skis'));
-  assert.deepEqual(offer(Object.fromEntries(UPGRADES.map((u) => [u.id, u.max])), any), []);
+test('special upgrades are offered once earned, and the rest never run out', () => {
+  const any = () => 0.5, all = Object.fromEntries(UPGRADES.map((u) => [u.id, u.max || 50]));
+  assert.ok(!offer({ board: 3 }, any).includes('special'));
+  for (const r of [0, 0.3, 0.99]) assert.ok(offer({ board: 4 }, () => r).includes('special'));
+  assert.ok(offer({ board: 9 }, any).includes('special'));
+  assert.ok(!offer({ board: 4, special: 1 }, any).includes('special'));
+  assert.ok(!offer({ gun: 3, tumble: 2 }, any).includes('cannon'));
+  assert.ok(offer({ gun: 3, tumble: 3 }, any).includes('cannon'));
+  assert.equal(new Set(offer(all, any)).size, 3);
+});
+
+test('picking the same upgrade for ever helps a little less each time, and stays playable', () => {
+  const at = (n) => { const sim = new Sim({ ...DEFAULTS }); sim.levels = { wide: n, tall: n, steep: n, board: n, spin: n, hang: n, zone: n }; sim.refresh(); return sim.c; };
+  assert.ok(at(2).flatHalf - at(1).flatHalf > at(10).flatHalf - at(9).flatHalf);
+  const c = at(60);
+  assert.ok(c.flatHalf < 8 && c.radius < 8 && c.forwardSpeed < 32 && c.hang < 1, JSON.stringify(c));
+  assert.equal(play({ levels: { wide: 60, tall: 60, steep: 60, board: 60, hang: 60 } }).sim.mode, 'done');
 });
 
 test('changing the pipe keeps the rider on the same part of the wall', () => {
@@ -360,7 +374,7 @@ test('full runs with any picks finish cleanly, faster boards costing no riding t
 test('spectators only fall in or get shot with the upgrades, once each', () => {
   const plain = play({}).sim;
   assert.equal(plain.hits + plain.shots + plain.down.size, 0);
-  const { sim, log } = play({ levels: { gun: 4, tumble: 4 } });
+  const { sim, log } = play({ levels: { gun: 3, tumble: 3 } });
   assert.ok(sim.hits > 10 && sim.shots > 50);
   const shot = log.filter((e) => e.type === 'shot').map((e) => e.id);
   assert.equal(new Set(shot).size, shot.length);
@@ -374,4 +388,96 @@ test('enough for two upgrades offers one after the other', () => {
   assert.ok(sim.choices);
   sim.choose(sim.choices[0]);
   assert.deepEqual([sim.choices, sim.level, sim.xp], [null, 2, 2]);
+});
+
+test('the next level keeps score and upgrades, and gets harder', () => {
+  const { sim } = play({ levels: { board: 2, save: 1 } });
+  const { score, landed } = sim, { drag } = sim.c;
+  sim.saved = 1;
+  sim.next();
+  assert.deepEqual([sim.world.id, sim.score, sim.landed, sim.levels.board, sim.mode, sim.z, sim.v, sim.saved], ['city', score, landed, 2, 'ride', 0, 0, 0]);
+  assert.ok(sim.c.drag > drag && sim.c.window < 1);
+  sim.reset(1, WORLDS.length - 1);
+  assert.equal(sim.world.id, 'space');
+  sim.next();
+  assert.equal(sim.world.id, 'snow', 'round again');
+});
+
+test('every level can be ridden, from the start and at the end of a run', () => {
+  WORLDS.forEach((world, start) => {
+    const { sim } = play({ start, error: 0.05 });
+    assert.equal(sim.mode, 'done');
+    assert.ok(sim.landed > 12 && sim.bestHeight > 4 && sim.t > 85 && sim.t < 105, `${world.id} ${sim.landed} ${sim.bestHeight} ${sim.t}`);
+  });
+  const { sim } = play({ stages: 6, error: 0.06, pick: (choices) => choices[1] });
+  assert.equal(sim.stage, 5);
+  assert.ok(Number.isFinite(sim.score) && sim.landed > 80);
+});
+
+test('every level has a look, names for its specials and pictures for its cards', () => {
+  for (const world of WORLDS) {
+    const look = LOOKS[world.id];
+    assert.ok(look && world.special && world.cannon && ICONS[world.id] && ICONS[look.rides[1]]);
+    assert.equal(look.crowd.length, 6);
+    buildAtlas(look);
+  }
+  for (const u of UPGRADES) assert.ok(u.id === 'special' || ICONS[u.id], u.id);
+});
+
+test('a second chance turns a bail into a rough landing, once per level', () => {
+  const sim = new Sim({ ...DEFAULTS });
+  sim.levels = { save: 1 };
+  sim.refresh();
+  const crash = () => {
+    sim.mode = 'ride'; sim.side = 1; sim.s = lipS(sim.c); sim.v = 10;
+    sim.launch('good');
+    sim.spin = 90; sim.spinV = 0; sim.h = 0; sim.vy = -5;
+    sim.land();
+    return sim.drainEvents().map((e) => e.type);
+  };
+  const one = crash();
+  assert.ok(one.includes('saved') && one.includes('land'));
+  assert.ok(crash().includes('bail'));
+});
+
+test('the crowd throws boosts after perfect jumps only, and they are caught in the air', () => {
+  const { log } = play({ error: 0.03, levels: { boost: 4 } });
+  const of = (type) => log.filter((e) => e.type === type);
+  assert.ok(of('boost').length > 5 && of('boost').length <= of('throw').length);
+  assert.ok(of('throw').length <= of('launch').filter((e) => e.quality === 'perfect').length);
+  assert.equal(new Set(of('boost').map((e) => e.kind)).size, 3);
+  // With everyone shot there is nobody to throw them.
+  const sim = airborne();
+  sim.levels = { boost: 4 }; sim.refresh();
+  for (const f of sim.standing(-5, 60)) sim.down.add(f.id);
+  sim.throwGift();
+  assert.equal(sim.gift, null);
+});
+
+test('a wider zone from the crowd changes only at landings, never under a cue', () => {
+  let width = 0, before = 0;
+  play({ error: 0.03, levels: { boost: 4 }, each: (sim, events) => {
+    if (sim.mode === 'ride' && before && !events.some((e) => e.type === 'land')) assert.equal(sim.zoneFor, before);
+    before = sim.zoneFor; width = Math.max(width, before);
+  } });
+  assert.ok(width > 0);
+});
+
+test('shockwaves and the cannon knock groups into the pipe', () => {
+  const shock = play({ levels: { shock: 3 } });
+  assert.ok(shock.log.some((e) => e.type === 'shockwave' && e.count > 3) && shock.sim.hits > 10);
+  const { log } = play({ levels: { gun: 3, tumble: 3, cannon: 1 } });
+  assert.ok(log.some((e) => e.type === 'shot' && e.ids.length > 2));
+});
+
+test('the screen comes to rest while an upgrade is chosen', () => {
+  const sim = new Sim({ ...DEFAULTS }), view = new View(false, 'meter'), cam = { x: 0, y: 4 };
+  sim.s = lipS(sim.c); sim.v = 14; sim.launch('perfect');
+  while (sim.mode === 'air') { sim.step({ dir: 0, grab: null }); for (const e of sim.drainEvents()) view.event(e, sim); view.update(sim, STEP, cam); }
+  assert.ok(cam.shake > 0);
+  for (let i = 0; i < 90; i++) view.update(sim, 1 / 60, cam);
+  const { x, y, wide } = cam;
+  view.update(sim, 1 / 60, cam);
+  assert.equal(cam.shake, 0);
+  assert.ok(Math.hypot(cam.x - x, cam.y - y, cam.wide - wide) < 1e-4);
 });

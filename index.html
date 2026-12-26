@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>That's good pipe</title>
-<meta name="claude:search" content="That's good pipe: a pixel-art snowboard half pipe game for phones and keyboards. Touch anywhere for a floating stick, steer left and right in rhythm to build speed, let go at the lip to jump, then slide to spin and tap to grab for points before landing. Powder, groomed, choppy and ice snow change the timing window, and big jumps reveal stars to collect. Level up during a run to pick one of three upgrades, from a wider pipe to an auto blaster and skis. 3D snow pipe with 2D sprites under a bright alpine sky, with a tuning panel for the physics. Also: halfpipe, snowboarding, arcade trick game.">
+<meta name="claude:search" content="That's good pipe: a pixel-art snowboard half pipe game for phones and keyboards. Touch anywhere for a floating stick, steer left and right in rhythm to build speed, let go at the lip to jump, then slide to spin and tap to grab for points before landing. Changing ground tightens the timing, and big jumps reveal stars to collect. Level up during a run to pick one of three upgrades, from a wider pipe to an auto blaster and skis, and carry them through five levels: alpine snow, a concrete city skatepark, a forest dirt track, the deep sea and a space station. 3D pipe with 2D sprites, with a tuning panel for the physics. Also: halfpipe, snowboarding, skateboarding, BMX, arcade trick game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+10&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="view" aria-label="Snowboard half pipe"></canvas>
+<canvas id="view" aria-label="Half pipe"></canvas>
 
 <div id="touch"></div>
 <div id="stick" hidden><i></i></div>
@@ -22,7 +22,7 @@
     <button id="pause" aria-label="Pause"><svg viewBox="0 0 9 9"><path d="M2 1h2v7H2zM5 1h2v7H5z"/></svg></button>
   </div>
   <div id="gauge"><i></i><b>Jump</b></div>
-  <span id="snow"></span>
+  <span id="ground"></span>
 </header>
 
 <div id="callout" aria-live="polite"></div>
@@ -31,6 +31,7 @@
 <section class="panel" id="start">
   <h1>That's good pipe</h1>
   <p id="how">Rock side to side for speed, then let go at the lip.</p>
+  <div id="worlds"></div>
   <button class="main" id="play">Drop in</button>
   <p id="bestLine"></p>
 </section>
@@ -38,7 +39,7 @@
 <section class="panel" id="menu" hidden>
   <h2>Paused</h2>
   <button class="main" id="resume">Resume</button>
-  <div class="row"><button id="restart">Restart</button><button id="sound">Sound: on</button></div>
+  <div class="row"><button id="restart">Restart</button><button id="leave">Levels</button><button id="sound">Sound: on</button></div>
   <p class="cueTitle">Timing cue</p>
   <div class="cues"></div>
   <details id="tune">
@@ -55,11 +56,11 @@
 </section>
 
 <section class="panel" id="results" hidden>
-  <h2>Run complete</h2>
+  <h2 id="done"></h2>
   <output id="total">0</output>
   <dl id="stats"></dl>
-  <button class="main" id="again">Ride again</button>
-  <button id="toTune">Tune the physics</button>
+  <button class="main" id="next"></button>
+  <div class="row"><button id="again">Start over</button><button id="levels">Levels</button></div>
 </section>
 
 <script type="module" src="src/main.js"></script>

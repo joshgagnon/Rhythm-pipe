@@ -1,7 +1,8 @@
 // Your riding plays the music: every pass of the flat is a kick, every turn a
 // snare, every launch and landing a chord. All synthesised, no files.
 const SCALE = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
-const hz = (n) => 220 * 2 ** (n / 12);
+let key = 0; // each level plays in its own
+const hz = (n) => 220 * 2 ** ((n + key) / 12);
 
 export class Audio {
   constructor() { this.muted = false; this.step = 0; }
@@ -31,6 +32,8 @@ export class Audio {
     wind.start();
   }
 
+  place(world) { key = world.key; this.muffle = world.id === 'ocean' ? 0.4 : world.id === 'space' ? 0.7 : 1; }
+
   mute(on) {
     this.muted = on;
     if (this.ctx) this.master.gain.setTargetAtTime(on ? 0 : 0.5, this.ctx.currentTime, 0.02);
@@ -42,7 +45,7 @@ export class Audio {
     if (!this.ctx) return;
     const air = sim.mode === 'air', speed = air ? 5 : Math.abs(sim.v), now = this.ctx.currentTime;
     this.wind.gain.setTargetAtTime(Math.min(0.22, speed * 0.016), now, 0.05);
-    this.filter.frequency.setTargetAtTime(air ? 500 + sim.h * 90 : 700 + speed * 170, now, 0.05);
+    this.filter.frequency.setTargetAtTime(Math.min(9000, air ? 500 + sim.h * 90 : 700 + speed * 170) * (this.muffle || 1), now, 0.05);
   }
 
   tone(freq, { type = 'square', at = 0, length = 0.2, gain = 0.12, to = freq } = {}) {
@@ -106,7 +109,13 @@ export class Audio {
         break;
       case 'levelup': chord([12, 16, 19, 24, 28], 0.06, { length: 0.3, gain: 0.09 }); break;
       case 'upgrade': chord([19, 24, 31], 0.07, { type: 'triangle', length: 0.4, gain: 0.18 }); break;
-      case 'shot': this.tone(1500, { to: 260, length: 0.09, gain: 0.05 }); break;
+      case 'shot':
+        if (e.big) { this.tone(240, { to: 60, length: 0.25, gain: 0.16 }); this.hiss(0.2, 0.16, 700); } else this.tone(1500, { to: 260, length: 0.09, gain: 0.05 });
+        break;
+      case 'throw': this.tone(500, { type: 'triangle', to: 1200, length: 0.25, gain: 0.07 }); break;
+      case 'boost': chord([19, 24, 28, 31], 0.04, { length: 0.22, gain: 0.1 }); break;
+      case 'saved': chord([12, 7, 12, 19], 0.07, { type: 'triangle', length: 0.3, gain: 0.18 }); break;
+      case 'shockwave': this.tone(80, { type: 'sine', to: 24, length: 0.7, gain: 0.8 }); this.hiss(0.6, 0.3, 300); break;
       case 'tumble': this.tone(900, { type: 'triangle', to: 260, length: 0.5, gain: 0.07 }); break;
       case 'hit':
         this.tone(190, { to: 60, length: 0.16, gain: 0.2 });

@@ -43,6 +43,8 @@ const dir = process.argv[2] || 'export';
     window.bot = setInterval(() => {
       const { sim } = window.game;
       if (window.frozen) return;
+      if (sim.mode === 'done') { held = 0; return; }
+      if (!sim.z) { held = 0; return steer(1); }
       if (sim.choices) { // pick the first card, then steer again
         if (window.hold || document.getElementById('cards').inert) return;
         document.querySelector('#cards button').click();
@@ -68,10 +70,13 @@ const dir = process.argv[2] || 'export';
   await until(() => game.sim.mode === 'done');
   await page.waitForTimeout(300);
   await shot('5-results');
-  await page.tap('#toTune');
+  await page.tap('#next');
+  await until(() => game.sim.mode === 'air' && game.sim.stage === 1 && game.sim.airT > 0.4);
+  await shot('5b-next-level');
+  await page.evaluate(() => { game.show('pause'); document.getElementById('tune').open = true; });
   await shot('6-tune');
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.evaluate(() => { clearInterval(window.bot); game.show('demo'); });
+  await page.evaluate(() => { clearInterval(window.bot); game.demo(); });
   await page.waitForTimeout(400);
   await page.tap('#play');
   await page.keyboard.down('ArrowRight');

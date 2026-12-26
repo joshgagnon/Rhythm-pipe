@@ -85,7 +85,7 @@ const assert = require('node:assert/strict');
   await page.evaluate(() => {
     const { sim } = game;
     sim.reset(5);
-    Object.assign(sim, { choices: ['wide', 'gun', 'hang'], t: 9, s: 8.28, v: -8, side: 1 });
+    Object.assign(sim, { choices: ['wide', 'gun', 'hang'], t: 9, z: 80, s: 8.28, v: -8, side: 1 });
   });
   await frame();
   assert.equal(await page.locator('#cards button').count(), 3);

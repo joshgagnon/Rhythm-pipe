@@ -3,7 +3,9 @@ import { Sim, STEP } from './sim.js';
 import { Renderer } from './renderer.js';
 import { View } from './view.js';
 import { CUES } from './cues.js';
-import { byId } from './upgrades.js';
+import { byId, nameIn } from './upgrades.js';
+import { WORLDS } from './worlds.js';
+import { LOOKS } from './looks.js';
 import { ICONS } from './sprites.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
@@ -37,10 +39,12 @@ try {
   $('play').hidden = true;
 }
 
-// ---- Screens: demo (behind the title), play, pause, results
+// ---- Screens: demo (behind the title), play, upgrade, pause, results
 let screen = 'demo';
 let waiting = false; // at the start of a run, until the player moves
-let best = store.get('best', 0);
+let start = Math.max(0, WORLDS.findIndex((w) => w.id === store.get('start', ''))); // level to begin runs on
+const bestKey = () => (start ? `best-${WORLDS[start].id}` : 'best'); // one for each starting level
+let best = store.get(bestKey(), 0);
 let lessons = store.get('lessons', 0);
 let starred = store.get('starred', false); // has landed with stars before
 
@@ -50,23 +54,52 @@ function show(next) {
   $('menu').hidden = next !== 'pause';
   $('upgrade').hidden = next !== 'upgrade';
   $('results').hidden = next !== 'results';
-  document.body.classList.toggle('idle', next !== 'play');
+  document.body.classList.toggle('idle', next !== 'play' && next !== 'upgrade');
+  document.body.classList.toggle('picking', next === 'upgrade');
   input.enabled = next === 'play';
   input.clear();
   if (next !== 'play') audio.quiet();
   $('bestLine').textContent = best ? `Best run ${best.toLocaleString()}` : '';
+  for (const b of document.querySelectorAll('[data-world]')) b.setAttribute('aria-pressed', b.dataset.world === WORLDS[start].id);
 }
 
 function ride() {
   audio.start();
-  growing = null;
-  sim.reset(Math.floor(Math.random() * 1e9));
-  view.reset();
-  $('callout').replaceChildren();
+  sim.reset(Math.floor(Math.random() * 1e9), start);
   shownScore = 0;
+  dropIn();
+}
+
+function dropIn() {
+  growing = null;
+  view.reset();
+  audio.place(sim.world);
+  callout(sim.world.title, `Level ${sim.stage + 1}`, 'small');
   owed = 0;
   waiting = true;
   show('play');
+}
+
+/** The ride behind the title, on the chosen level, picked up already in the air. */
+function demo() {
+  best = store.get(bestKey(), 0);
+  growing = null;
+  sim.reset(1, start);
+  view.reset();
+  for (let i = 0; i < 40 / STEP && !(sim.mode === 'air' && sim.landed > 2 && sim.airT > 0.5); i++) {
+    sim.step(autopilot());
+    if (sim.choices) sim.choose(sim.choices[0]);
+  }
+  sim.drainEvents();
+  show('demo');
+}
+
+for (const [i, { id, name }] of WORLDS.entries()) {
+  const b = document.createElement('button');
+  b.dataset.world = id;
+  b.append(icon(id), name);
+  b.onclick = () => { start = i; store.set('start', id); demo(); };
+  $('worlds').append(b);
 }
 
 // ---- Upgrades: the run stops at a landing until one is picked, and the player steers again
@@ -75,7 +108,8 @@ let growing = null; // the pipe changing shape: { from, to, t }
 function icon(id) {
   const art = document.createElement('canvas'), ink = art.getContext('2d');
   art.width = art.height = 16;
-  for (const [x, y, w, h, color] of ICONS[id]) { ink.fillStyle = color; ink.fillRect(x, y, w, h); }
+  // The special ride and the level itself look different on each level.
+  for (const [x, y, w, h, color] of ICONS[id === 'special' ? LOOKS[sim.world.id].rides[1] : id]) { ink.fillStyle = color; ink.fillRect(x, y, w, h); }
   return art;
 }
 
@@ -84,8 +118,8 @@ function offerUpgrades() {
     const u = byId[id], next = (sim.levels[id] || 0) + 1;
     const card = document.createElement('button'), text = document.createElement('div');
     const name = document.createElement('strong'), level = document.createElement('em'), about = document.createElement('p');
-    level.textContent = u.max === 1 ? 'Special' : next === u.max ? 'Max' : next > 1 ? `Level ${next}` : 'New';
-    name.append(u.name, level);
+    level.textContent = u.max === 1 ? 'Special' : next === u.max ? 'Max' : next > 1 ? `×${next}` : 'New';
+    name.append(nameIn(sim.world, id), level);
     about.textContent = u.text;
     text.append(name, about);
     card.append(icon(id), text);
@@ -106,7 +140,7 @@ function take(id) {
   growing = to[0] !== flatHalf || to[1] !== radius ? { from: [flatHalf, radius], to, t: 0 } : null;
   if (growing) sim.resize(flatHalf, radius);
   for (const e of sim.drainEvents()) { view.event(e, sim); audio.event(e); }
-  callout(byId[id].name, byId[id].max > 1 ? `Level ${sim.levels[id]}` : '', 'small');
+  callout(nameIn(sim.world, id), sim.levels[id] > 1 ? `×${sim.levels[id]}` : '', 'small');
   if (sim.choices) return offerUpgrades();
   owed = 0;
   waiting = true;
@@ -126,14 +160,18 @@ function pause() { if (screen === 'play') show('pause'); }
 
 function finish() {
   const record = sim.score > best;
-  if (record) store.set('best', (best = sim.score));
+  if (record) store.set(bestKey(), (best = sim.score));
+  const next = WORLDS[(start + sim.stage + 1) % WORLDS.length];
+  $('done').textContent = `${sim.world.name} complete`;
+  $('next').textContent = `Next: ${next.title}`;
+  setTimeout(() => { if (screen === 'results') renderer.load(LOOKS[next.id]); }, 500); // ready before it is needed
   $('total').textContent = sim.score.toLocaleString();
   const rows = [
     ['Best run', record ? 'New best!' : best.toLocaleString()],
     ['Best trick', sim.best ? `${sim.best.name}, ${sim.best.points.toLocaleString()}` : 'None yet'],
     ['Stars', sim.starsBanked.toLocaleString()],
     ...(sim.hits + sim.shots ? [['Spectators', (sim.hits + sim.shots).toLocaleString()]] : []),
-    ['Upgrades', `${sim.level}${sim.levels.skis ? ', with skis' : ''}`],
+    ['Upgrades', `${sim.level}${sim.levels.special ? `, with ${sim.world.special}` : ''}`],
     ['Highest air', `${sim.bestHeight.toFixed(1)} m`],
     ['Landed', `${sim.landed} of ${sim.landed + sim.bails}`],
   ];
@@ -149,7 +187,8 @@ function finish() {
 $('play').onclick = $('again').onclick = $('restart').onclick = ride;
 $('pause').onclick = pause;
 $('resume').onclick = () => { audio.start(); show('play'); };
-$('toTune').onclick = () => { sim.reset(); view.reset(); show('pause'); $('tune').open = true; };
+$('next').onclick = () => { audio.start(); sim.next(); dropIn(); };
+$('levels').onclick = $('leave').onclick = demo;
 $('sound').onclick = () => {
   audio.mute(!audio.muted);
   $('sound').textContent = `Sound: ${audio.muted ? 'off' : 'on'}`;
@@ -236,6 +275,9 @@ const starCount = (n) => `${n} star${n === 1 ? '' : 's'}`;
 function announce(e) {
   if (e.type === 'land') callout(e.name, `+${e.points.toLocaleString()}${e.quality === 'sketchy' ? ' sketchy' : e.stale ? ' repeat' : ''}${e.stars ? `, ${starCount(e.stars)}` : ''}`);
   if (e.type === 'hit') callout('Bonk!', `+${e.points.toLocaleString()}`, 'small');
+  if (e.type === 'boost') callout({ speed: 'Speed boost!', points: 'Bonus!', zone: 'Bigger zone!' }[e.kind], e.points ? `+${e.points.toLocaleString()}` : e.kind === 'zone' ? `for ${config.boostJumps} jumps` : '', 'small');
+  if (e.type === 'shockwave' && e.count) callout('Shockwave!', '', 'small');
+  if (e.type === 'saved') callout('Saved!', e.left ? `${e.left} left` : 'That was the last one', 'small');
   if (e.type === 'bail') callout('Bail!', sim.starsHeld ? `${starCount(sim.starsHeld)} lost` : 'Stop spinning before you land', 'bad');
   const buzz = e.type === 'bail' ? [60, 40, 90] : e.type === 'land' ? 25 : e.type === 'act' && e.quality === 'perfect' ? 15 : 0;
   if (buzz) try { navigator.vibrate?.(buzz); } catch { /* blocked */ }
@@ -243,7 +285,7 @@ function announce(e) {
 
 // Hints follow what the player is doing until they have landed a few tricks.
 function hint() {
-  if (waiting) return sim.t ? 'Slide to carry on' : 'Touch anywhere and slide left or right to push off';
+  if (waiting) return sim.z ? 'Slide to carry on' : 'Touch anywhere and slide left or right to push off';
   if (sim.mode === 'air' && sim.starsHeld && !starred) return 'Land to keep your stars';
   if (lessons >= 3) return '';
   if (sim.mode === 'air') return sim.airTime - sim.airT < 0.5 ? 'Let go and land' : 'Slide to spin, tap to grab';
@@ -261,14 +303,14 @@ function hud(state) {
   set($('flow'), sim.flow ? `×${sim.multiplier.toFixed(1)}` : '');
   $('progress').firstChild.style.transform = `scaleX(${Math.min(1, sim.z / sim.c.runLength)})`;
   $('xp').firstChild.style.transform = `scaleX(${Math.min(1, sim.xp / sim.cost)})`;
-  set($('xp').lastChild, `Level ${sim.level + 1}`);
+  set($('xp').lastChild, `Upgrade ${sim.level + 1}`);
   $('gauge').firstChild.style.transform = `scaleX(${Math.min(1, sim.energy / 2)})`;
   $('gauge').classList.toggle('ready', sim.energy >= 1);
-  const snow = sim.snowAt();
-  if ($('snow').textContent !== snow.name) {
-    $('snow').textContent = snow.name;
-    $('snow').dataset.kind = snow.kind;
-    $('snow').getAnimations().forEach((a) => { a.cancel(); a.play(); });
+  const ground = sim.groundAt();
+  if ($('ground').textContent !== ground.name) {
+    $('ground').textContent = ground.name;
+    $('ground').dataset.hard = sim.world.hard.indexOf(ground) + 1;
+    $('ground').getAnimations().forEach((a) => { a.cancel(); a.play(); });
   }
   document.body.classList.toggle('air', sim.mode === 'air');
   const k = input.stick;
@@ -307,17 +349,17 @@ function frame(now) {
   renderer.cam.lift = screen === 'demo' ? Math.min(0.35, $('start').offsetHeight / innerHeight / 2) : 0;
   if (screen === 'play') grow(dt);
   if (screen === 'play' || screen === 'demo') {
-    const demo = screen === 'demo';
+    const demoing = screen === 'demo';
     const state = input.read(sim), { dir } = state;
     if (waiting && state.dir) waiting = false;
-    if (!demo && waiting) owed = 0;
+    if (!demoing && waiting) owed = 0;
     else for (owed += dt; owed >= STEP; owed -= STEP) {
       // Steering changed part-way through this frame: steps before then keep the old way.
       state.dir = now - owed * 1000 < input.changedAt - STEP * 1000 ? lastDir : dir;
-      sim.step(demo ? autopilot() : state);
+      sim.step(demoing ? autopilot() : state);
       for (const e of sim.drainEvents()) {
         view.event(e, sim);
-        if (demo) continue;
+        if (demoing) continue;
         audio.event(e);
         announce(e);
         if (e.type === 'land' && e.stars && !starred) store.set('starred', (starred = true));
@@ -326,28 +368,20 @@ function frame(now) {
     }
     lastDir = state.dir = dir;
     view.update(sim, dt, renderer.cam);
-    if (demo) {
+    if (demoing) {
       if (sim.choices) sim.choose(sim.choices[0]);
-      if (sim.mode === 'done') { sim.reset(); view.reset(); }
+      if (sim.mode === 'done') demo();
     } else {
       audio.update(sim);
       hud(state);
       if (sim.mode === 'done') finish();
       else if (sim.choices) offerUpgrades();
     }
-  }
+  } else view.update(sim, dt, renderer.cam); // the ride has stopped: let the camera come to rest
   renderer.draw(view.scene(sim));
   requestAnimationFrame(frame);
 }
 
-show('demo');
-if (renderer) {
-  // Start the demo mid-run, already in the air.
-  for (let i = 0; i < 40 / STEP && !(sim.mode === 'air' && sim.landed > 2 && sim.airT > 0.5); i++) {
-    sim.step(autopilot());
-    if (sim.choices) sim.choose(sim.choices[0]);
-  }
-  sim.drainEvents();
-  requestAnimationFrame(frame);
-}
-if (new URLSearchParams(location.search).has('debug')) window.game = { sim, view, renderer, input, show };
+demo();
+if (renderer) requestAnimationFrame(frame);
+if (new URLSearchParams(location.search).has('debug')) window.game = { demo, sim, view, renderer, input, show };

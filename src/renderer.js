@@ -1,7 +1,8 @@
 // WebGL2. Pixel art drawn at full resolution: sprites and snow keep their square
 // texels, while edges, rotation and distance are smoothed so nothing shimmers.
+// Shaders and art are made for each look in looks.js, the first time it is needed.
 // Render space: x right, y up, -z down the pipe. The rider is always at z = 0.
-import { buildAtlas, buildMountains, buildSnow, ATLAS_W, ATLAS_H, SNOW_SIZE } from './sprites.js';
+import { buildAtlas, buildPanorama, buildSnow, hex, ATLAS_W, ATLAS_H, SNOW_SIZE } from './sprites.js';
 import { surfaceAt, slopeAt, lipS } from './sim.js';
 
 const MAX_RATIO = 2; // device pixels per CSS pixel; more costs battery for little gain
@@ -13,8 +14,13 @@ const HEAD = `#version 300 es
 precision highp float;
 `;
 
-const FRAGMENT = `${HEAD}
-const vec3 HAZE = vec3(.86, .95, .985);
+const vec3 = (h) => `vec3(${hex(h).map((v) => (v / 255).toFixed(4)).join(', ')})`;
+const fogged = ({ fog }) => `smoothstep(${fog.map((v) => v.toFixed(1)).join(', ')}, dist)`;
+
+const fragment = (look) => `${HEAD}
+const vec3 HAZE = ${vec3(look.haze)};
+const float TILE = ${TILE.toFixed(6)};
+float rand(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
 // Square texels with a one-pixel soft edge when enlarged, mipmaps when shrunk.
 vec4 pixelArt(sampler2D tex, vec2 uv) {
   vec2 size = vec2(textureSize(tex, 0)), p = uv * size, seam = floor(p + .5);
@@ -34,55 +40,52 @@ void main() {
   s = a.w; wz = riderZ - a.z; sl = slope; dist = gl_Position.w;
 }`;
 
-const PIPE_FS = `${FRAGMENT}
+const pipeFs = (look) => `${fragment(look)}
 in float s, wz, sl, dist, ahead; out vec4 o;
-// Three stretches of snow: how much of each kind (powder, groomed, choppy, ice),
-// and where the second and third begin.
+// Three stretches of ground: how much of each of the look's four kinds, and where the
+// second and third begin.
 uniform vec4 kinds[3];
 uniform vec2 edges;
-uniform float lip, flatHalf, glow, glowSide;
+uniform float lip, flatHalf, glow, glowSide, time;
 uniform vec3 glowColor;
 uniform sampler2D tex;
 float line(float d, float w) { float f = fwidth(d); return 1. - smoothstep(w - f, w + f, abs(d)); }
+// A line at every whole number, w wide, gone in the distance where it would shimmer.
+float seam(float v, float w) { float f = max(fwidth(v), 1e-4); return clamp((w * .5 - abs(fract(v + .5) - .5)) / f + .5, 0., 1.) * (1. - smoothstep(.2, .6, f)); }
+float fs, fa;
+// Two broad shines across polished ground.
+float gloss() {
+  float shine = fract((s + wz * .5) / TILE) * TILE, sw = fs + fa * .5;
+  return (clamp((.45 - abs(shine - 1.05)) / sw + .5, 0., 1.) + clamp((.12 - abs(shine - 1.95)) / sw + .5, 0., 1.)) * clamp((40. - dist) / 26., 0., 1.);
+}
 void main() {
-  vec3 tones[6] = vec3[6](vec3(.255,.53,.745), vec3(.45,.715,.875), vec3(.66,.855,.945), vec3(.845,.95,.985), vec3(1.), vec3(1.));
+  vec3 tones[6] = vec3[6](${look.tones.map(vec3).join(', ')});
   float a = abs(s);
   float light = dot(vec2(-sin(sl), cos(sl)), vec2(-.62, .78));
   // Clean steps of shade up the walls, each with a smoothed edge.
   float x = (1.15 + light * 2.6) * 3., f = max(fwidth(x), 1e-4);
   float tone = (floor(x) + smoothstep(1. - min(f * 1.5, 1.), 1., fract(x))) / 3.;
-  if (a > lip) tone = s < 0. ? 3.7 : 3.4;
-  // One set of derivatives serves everything below: this runs on every pixel of snow.
-  float fs = max(fwidth(s), 1e-5), fa = max(fwidth(ahead), 1e-5);
+  // One set of derivatives serves everything below: this runs on every pixel of ground.
+  fs = max(fwidth(s), 1e-5); fa = max(fwidth(ahead), 1e-5);
   float edge = ahead + abs(fract(s * .4) - .5) * 1.6, fe = fa + fs * .64;
   vec4 kind = mix(kinds[0], kinds[1], clamp((edge - edges.x) / fe + .5, 0., 1.));
   kind = mix(kind, kinds[2], clamp((edge - edges.y) / fe + .5, 0., 1.));
-  if (a > lip) kind = vec4(1., 0., 0., 0.);
-  vec2 at = vec2(s, wz) / ${TILE.toFixed(6)};
-  vec2 grain = pixelArt(tex, at).rg - .5;
+  vec2 grain = pixelArt(tex, vec2(s, wz) / TILE).rg - .5;
   float fine = grain.x, broad = grain.y;
-  // Powder is thick and lumpy, groomed is combed, choppy is rutted, ice is polished.
-  float comb = s * 2.4, cw = fs * 2.4, groove = abs(fract(comb) - .5) * 2.;
-  groove = smoothstep(.5 - cw, .5 + cw, groove) * (1. - smoothstep(.25, .7, cw));
-  float ruts = smoothstep(.03, .05, broad) - smoothstep(-.05, -.07, broad) * 1.6;
-  tone += dot(kind, vec4(.35 + broad * 2.6, fine * 1.4 - groove * .22, fine * 3.4 + ruts * .75 - .2, fine * .5));
+  vec3 c;
+  ${look.surface}
   tone = clamp(tone, 0., 4.);
   int i = int(tone);
-  vec3 c = mix(tones[i], tones[i + 1], tone - float(i));
-  // Two broad shines across the ice, gone in the distance where they would shimmer.
-  float shine = fract((s + wz * .5) / ${TILE.toFixed(6)}) * ${TILE.toFixed(6)}, sw = fs + fa * .5;
-  float gloss = clamp((.45 - abs(shine - 1.05)) / sw + .5, 0., 1.) + clamp((.12 - abs(shine - 1.95)) / sw + .5, 0., 1.);
-  gloss *= clamp((40. - dist) / 26., 0., 1.);
-  c = mix(c, c * vec3(.42, .84, .93) + gloss * .11, kind.w);
-  c = mix(c, c * vec3(.87, .89, .95), kind.z);
-  c = mix(c, c * vec3(1., .975, .985) + .015, kind.x);
-  // Blue dye lines: solid at the lip, dashed at the foot of each wall.
-  float w = .13 + dist * .003, z = wz / ${(TILE / 3).toFixed(6)};
+  c = mix(tones[i], tones[i + 1], tone - float(i));
+  ${look.paint}
+  // Lines: solid at the lip, dashed at the foot of each wall.
+  float width = .13 + dist * .003, z = wz / (TILE / 3.);
   float dash = clamp(.5 - (abs(fract(z) - .5) - .25) / max(fwidth(z), 1e-4), 0., 1.);
-  c = mix(c, vec3(.2, .52, .82), line(a - flatHalf, w * .5) * dash);
-  c = mix(c, vec3(.09, .36, .72), line(a - lip + .1, w));
+  c = mix(c, ${vec3(look.dye)}, line(a - flatHalf, width * .5) * dash);
+  if (a > lip) { ${look.deck} }
+  c = mix(c, ${vec3(look.edge)}, line(a - lip + .1, width));
   if (s * glowSide > 0.) c = mix(c, glowColor, glow * line(a - lip + .15, .3) * (1. - smoothstep(14., 24., dist)));
-  o = vec4(mix(c, HAZE, smoothstep(25., 170., dist)), 1.);
+  o = vec4(mix(c, HAZE, ${fogged(look)}), 1.);
 }`;
 
 const SPRITE_VS = `${HEAD}
@@ -92,28 +95,27 @@ void main() { gl_Position = vp * vec4(p, 1.); t = uv; c = color; dist = gl_Posit
 
 // u < 0 means a flat-coloured quad; otherwise the colour tints the texture.
 // Output is premultiplied.
-const SPRITE_FS = `${FRAGMENT}
+const spriteFs = (look) => `${fragment(look)}
 in vec2 t; in vec4 c; in float dist; out vec4 o; uniform sampler2D tex;
 void main() {
   vec4 q = pixelArt(tex, max(t, 0.));
   q = t.x < 0. ? vec4(c.rgb * c.a, c.a) : vec4(q.rgb * c.rgb, q.a) * c.a;
-  o = vec4(mix(q.rgb, HAZE * q.a, smoothstep(25., 170., dist)), q.a);
+  o = vec4(mix(q.rgb, HAZE * q.a, ${fogged(look)}), q.a);
 }`;
 
 const SCREEN_VS = `${HEAD}
 void main() { vec2 uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
 
-const SKY_FS = `${FRAGMENT}
-out vec4 o; uniform sampler2D tex; uniform vec2 size; uniform float horizon, shift, art;
+const skyFs = (look) => `${fragment(look)}
+out vec4 o; uniform sampler2D tex; uniform vec2 size; uniform float horizon, shift, art, time;
+float disc(float r, float edge) { return 1. - smoothstep(edge - 1. / art, edge + 1. / art, r); }
 void main() {
   // Everything here is in background art pixels.
   vec2 px = gl_FragCoord.xy / art;
-  float soft = 1. / art, x = clamp((px.y - horizon) / size.y * 1.5, 0., 1.) * 16.;
-  float band = (floor(x) + smoothstep(1. - max(fwidth(x), 1e-4) * 1.5, 1., fract(x))) / 16.;
-  vec3 c = mix(HAZE, vec3(.1, .56, .8), band);
-  float r = length(px - vec2(size.x * .24 - shift * .2, horizon + size.y * .27));
-  c = mix(c, vec3(1., .97, .8), .35 * (1. - smoothstep(17. - soft, 17. + soft, r)));
-  c = mix(c, vec3(1., .98, .86), 1. - smoothstep(11. - soft, 11. + soft, r));
+  float t = clamp((px.y - horizon) / size.y * 1.5, 0., 1.) * 16.;
+  t = (floor(t) + smoothstep(1. - max(fwidth(t), 1e-4) * 1.5, 1., fract(t))) / 16.;
+  vec3 c = mix(HAZE, ${vec3(look.high)}, t);
+  ${look.sky}
   vec2 m = vec2((px.x + shift) / 512., 1. - (px.y - horizon + 4.) / 96.);
   vec4 q = pixelArt(tex, m);
   if (m.y > .005 && m.y < 1.) c = c * (1. - q.a) + q.rgb;
@@ -140,12 +142,8 @@ export class Renderer {
 
   setup() {
     const gl = this.gl;
-    this.pipe = this.program(PIPE_VS, PIPE_FS);
-    this.sprite = this.program(SPRITE_VS, SPRITE_FS);
-    this.sky = this.program(SCREEN_VS, SKY_FS);
-    this.atlas = this.texture(buildAtlas(), gl.CLAMP_TO_EDGE, 3);
-    this.mountains = this.texture(buildMountains(), gl.REPEAT);
-    this.snow = this.texture(buildSnow(), gl.REPEAT, 7);
+    this.looks = new Map();
+    this.grain = this.texture(buildSnow(), gl.REPEAT, 7);
     this.empty = gl.createVertexArray();
 
     this.pipeVao = gl.createVertexArray();
@@ -162,6 +160,19 @@ export class Renderer {
 
     this.shape = '';
     this.resize();
+  }
+
+  /** Everything made for one look. Takes a moment the first time, so call it ahead of need. */
+  load(look) {
+    const { gl } = this;
+    if (!this.looks.has(look.id) && !this.lost) this.looks.set(look.id, {
+      pipe: this.program(PIPE_VS, pipeFs(look)),
+      sprite: this.program(SPRITE_VS, spriteFs(look)),
+      sky: this.program(SCREEN_VS, skyFs(look)),
+      atlas: this.texture(buildAtlas(look), gl.CLAMP_TO_EDGE, 3),
+      panorama: this.texture(buildPanorama(look), gl.REPEAT),
+    });
+    return this.looks.get(look.id);
   }
 
   attributes(sizes) {
@@ -334,13 +345,14 @@ export class Renderer {
     this.horizon = (this.height / 2) * (1 + Math.tan(pitch) / ty + lift);
   }
 
-  /** scene: { config, z, zones, glow, glowSide, glowColor, ground(r), sprites(r) } */
+  /** scene: { look, time, config, z, zones, glow, glowSide, glowColor, ground(r), sprites(r) } */
   draw(scene) {
     const gl = this.gl;
     if (this.lost) return;
     this.resize();
     this.buildPipe(scene.config);
     this.camera();
+    Object.assign(this, this.load(scene.look));
 
     gl.viewport(0, 0, this.width, this.height);
     gl.disable(gl.DEPTH_TEST);
@@ -350,7 +362,8 @@ export class Renderer {
 
     gl.bindVertexArray(this.empty);
     gl.useProgram(this.sky.p);
-    gl.bindTexture(gl.TEXTURE_2D, this.mountains);
+    gl.bindTexture(gl.TEXTURE_2D, this.panorama);
+    gl.uniform1f(this.sky.u.time, scene.time);
     const art = Math.min(this.width, this.height) / ART;
     gl.uniform1f(this.sky.u.art, art);
     gl.uniform2f(this.sky.u.size, this.width / art, this.height / art);
@@ -363,7 +376,8 @@ export class Renderer {
     const { u } = this.pipe;
     gl.useProgram(this.pipe.p);
     gl.uniformMatrix4fv(u.vp, false, this.vp);
-    gl.bindTexture(gl.TEXTURE_2D, this.snow);
+    gl.bindTexture(gl.TEXTURE_2D, this.grain);
+    gl.uniform1f(u.time, scene.time);
     gl.uniform1f(u.riderZ, scene.z % (TILE * 4)); // small numbers keep the texture steady
     gl.uniform1f(u.lip, lipS(scene.config));
     gl.uniform1f(u.flatHalf, scene.config.flatHalf);

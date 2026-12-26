@@ -2,7 +2,8 @@
 //   node tools/export-sprites.js [folder]
 import { deflateSync, crc32 } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { buildAtlas, buildMountains } from '../src/sprites.js';
+import { buildAtlas, buildPanorama } from '../src/sprites.js';
+import { LOOKS } from '../src/looks.js';
 
 function png({ data, width, height }) {
   const chunk = (type, body) => {
@@ -27,6 +28,8 @@ function png({ data, width, height }) {
 
 const dir = process.argv[2] || 'export';
 mkdirSync(dir, { recursive: true });
-writeFileSync(`${dir}/atlas.png`, png(buildAtlas()));
-writeFileSync(`${dir}/mountains.png`, png(buildMountains()));
-console.log(`Wrote ${dir}/atlas.png and ${dir}/mountains.png`);
+for (const look of Object.values(LOOKS)) {
+  writeFileSync(`${dir}/${look.id}.png`, png(buildAtlas(look)));
+  writeFileSync(`${dir}/${look.id}-horizon.png`, png(buildPanorama(look)));
+}
+console.log(`Wrote two pictures for each of ${Object.keys(LOOKS).join(', ')} to ${dir}`);

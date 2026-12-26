@@ -3,9 +3,9 @@
 //
 // `s` is distance along the pipe's cross-section from the centre line:
 // negative is the left wall, positive the right. `v` is speed along it.
-import { SNOW } from './config.js';
 import { crowdBetween } from './crowd.js';
-import { offer, upgraded } from './upgrades.js';
+import { offer, upgrade } from './upgrades.js';
+import { WORLDS } from './worlds.js';
 
 export const STEP = 1 / 120;
 export const GRABS = ['indy', 'melon', 'method'];
@@ -41,14 +41,14 @@ function randomFrom(seed) {
   return rnd;
 }
 
-/** The run's snow, as [{ from, snow }]. Easy to begin with, harder snow more likely later. */
-function laySnow(length, seed) {
+/** What a level is made of, as [{ from, ground }]. Easy to begin with, harder more likely later. */
+function layGround({ easy, hard }, length, seed) {
   const rnd = randomFrom(seed);
-  const sections = [{ from: -1e9, snow: SNOW.groomed }];
-  for (let z = 95; z < length * 2.5 + 300; z += 60 + rnd() * 45) {
-    const hard = 0.35 + 0.4 * Math.min(1, z / length), last = sections.at(-1).snow;
-    const options = (rnd() < hard ? [SNOW.choppy, SNOW.ice] : [SNOW.powder, SNOW.groomed]).filter((x) => x !== last);
-    sections.push({ from: z, snow: options[Math.floor(rnd() * options.length)] });
+  const sections = [{ from: -1e9, ground: easy[1] }];
+  for (let z = 95; z < length * 2.5 + 300; z += (60 + rnd() * 45) * Math.max(1, length / 1000)) { // faster rides move the finish on
+    const tough = 0.35 + 0.4 * Math.min(1, z / length), last = sections.at(-1).ground;
+    const options = (rnd() < tough ? hard : easy).filter((x) => x !== last);
+    sections.push({ from: z, ground: options[Math.floor(rnd() * options.length)] });
   }
   return sections;
 }
@@ -61,22 +61,56 @@ export class Sim {
 
   /** Work out this run's own config again, after an upgrade or a change to the base one. */
   refresh() {
-    this.c = { ...upgraded(this.base, this.levels), runLength: this.finish };
+    const c = { ...this.base };
+    this.world.tune(c);
+    c.window *= c.stageWindow ** this.stage;
+    c.drag *= c.stageDrag ** this.stage;
+    c.starFrom += c.stageStars * this.stage;
+    this.c = upgrade(c, this.levels);
+    this.c.runLength = this.finish;
   }
 
-  reset(seed = 1) {
-    this.levels = {}; // upgrade id -> level
-    this.finish = this.base.runLength;
+  /** A new run, from any of the WORLDS. */
+  reset(seed = 1, start = 0) {
+    Object.assign(this, {
+      seed, start, stage: 0, // levels finished
+      levels: {}, // upgrade id -> times picked
+      random: randomFrom(seed + 77),
+      level: 0, xp: 0,
+      t: 0, score: 0, flow: 0, lastTrick: '', best: null, bestHeight: 0,
+      landed: 0, bails: 0, hits: 0, shots: 0, starsBanked: 0,
+      events: [],
+    });
+    this.begin();
+  }
+
+  /** On to the next level, keeping score and upgrades. */
+  next() {
+    this.stage++;
+    this.begin();
+  }
+
+  get world() {
+    return WORLDS[(this.start + this.stage) % WORLDS.length];
+  }
+
+  /** Levels start standing still on the flat. */
+  begin() {
+    this.refresh();
+    // Longer for a faster ride, so every level lasts about as long.
+    this.finish = this.base.runLength * (this.c.forwardSpeed / this.base.forwardSpeed);
     this.refresh();
     Object.assign(this, {
-      random: randomFrom(seed + 77),
-      level: 0, xp: 0, choices: null, // upgrade ids on offer; nothing moves until one is chosen
+      choices: null, // upgrade ids on offer; nothing moves until one is chosen
       down: new Set(), // spectators no longer standing
-      fallers: [], tumbleIn: 1, shootIn: 1, hits: 0, shots: 0,
-      sections: laySnow(this.c.runLength, seed),
-      stars: [], starsHeld: 0, starPoints: 0, starsBanked: 0,
+      fallers: [], tumbleIn: 1, shootIn: 1,
+      gift: null, // thrown by the crowd: { kind, fan, at, got }
+      zoneFor: 0, // landings left with a wider zone
+      saved: 0, // second chances used
+      sections: layGround(this.world, this.finish, this.seed + this.stage * 101),
+      stars: [], starsHeld: 0, starPoints: 0,
       mode: 'ride', // ride | stall | air | bail | done
-      t: 0, s: 0, v: 0, z: 0,
+      s: 0, v: 0, z: 0,
       dir: 0, grab: null,
       side: 1, // wall we last left or are on
       pressT: -9, pressDir: 0, releaseT: -9,
@@ -84,12 +118,8 @@ export class Sim {
       timer: 0,
       h: 0, vy: 0, launchV: 0, airT: 0, airTime: 1, maxH: 0, pop: 'good',
       spin: 0, spinV: 0, grabs: {},
-      score: 0, flow: 0, lastTrick: '', best: null, bestHeight: 0,
-      landed: 0, bails: 0,
-      snow: null,
-      events: [],
+      ground: null,
     });
-    // Runs start standing still on the flat.
   }
 
   emit(type, data = {}) {
@@ -102,17 +132,17 @@ export class Sim {
     return e;
   }
 
-  snowAt(z = this.z) {
-    let found = this.sections[0].snow;
-    for (const x of this.sections) if (x.from <= z) found = x.snow;
-    return found;
+  groundAt(z = this.z) {
+    let i = 0;
+    while (this.sections[i + 1]?.from <= z) i++;
+    return this.sections[i].ground;
   }
 
   /** Seconds either side of the exact moment for each grade, for a wall met at z. */
   windows(z = this.z) {
     const { c } = this;
-    const perfect = Math.max(c.leanest, this.snowAt(z).window * this.focus) * c.window;
-    return { perfect, good: Math.min(0.24, (0.05 + perfect * 1.5) * c.goodSize) };
+    const perfect = Math.max(c.leanest, this.groundAt(z).window * this.focus) * c.window * (this.zoneFor ? c.boostWindow : 1);
+    return { perfect, good: Math.min(0.24, (0.06 + perfect * 1.5) * c.goodSize) };
   }
 
   get multiplier() {
@@ -148,9 +178,9 @@ export class Sim {
     }
 
     this.z += this.c.forwardSpeed * dt * (this.mode === 'bail' ? 0.45 : 1);
-    const snow = this.snowAt();
-    if (snow !== this.snow) this.emit('snow', { snow });
-    this.snow = snow;
+    const ground = this.groundAt();
+    if (ground !== this.ground) this.emit('ground', { ground });
+    this.ground = ground;
     this[this.mode](dt);
     this.crowd(dt);
 
@@ -195,7 +225,7 @@ export class Sim {
     const { c } = this;
     const energy = (v * v / 2 + c.gravity * surfaceAt(c, s)[1]) / (c.gravity * c.radius);
     const pump = c.pump * (1 + c.slowBoost * Math.max(0, 1 - energy));
-    return -c.gravity * Math.sin(slopeAt(c, s)) + dir * pump - c.drag * this.snowAt(z).drag * v * Math.abs(v);
+    return -c.gravity * Math.sin(slopeAt(c, s)) + dir * pump - c.drag * this.groundAt(z).drag * v * Math.abs(v);
   }
 
   ride(dt) {
@@ -299,8 +329,36 @@ export class Sim {
     });
     this.answer = null;
     this.layStars();
-    if (quality === 'perfect') this.flow++;
+    this.gift = null;
+    if (quality === 'perfect') {
+      this.flow++;
+      if (this.random() < c.boostChance) this.throwGift();
+    }
     this.emit('launch', { quality, speed: launchV });
+  }
+
+  standing(from, to) {
+    return crowdBetween(this.z + from, this.z + to, this.c.runLength).filter((f) => !this.down.has(f.id));
+  }
+
+  /** Someone on this side throws a boost to meet the rider on the way up. Needs someone there to throw it. */
+  throwGift() {
+    const fans = this.standing(3, 24).filter((f) => f.side === this.side);
+    if (!fans.length) return;
+    const fan = fans[Math.floor(this.random() * fans.length)], kind = ['speed', 'points', 'zone'][Math.floor(this.random() * 3)];
+    this.gift = { kind, fan, at: this.airTime * 0.42, got: false };
+    this.emit('throw', { kind, fan });
+  }
+
+  catchGift() {
+    const { c, gift } = this;
+    if (!gift || gift.got || this.airT < gift.at) return;
+    gift.got = true;
+    let points = 0;
+    if (gift.kind === 'speed') this.launchV *= c.boostSpeed;
+    if (gift.kind === 'zone') this.zoneFor = c.boostJumps + 1; // this landing is the first
+    if (gift.kind === 'points') this.score += points = Math.round((c.boostPoints * this.multiplier * c.pointsMul) / 10) * 10;
+    this.emit('boost', { kind: gift.kind, points });
   }
 
   /** Gravity in the air: normal going up, eased off around the top, strong coming down. */
@@ -378,6 +436,7 @@ export class Sim {
     this.spin += this.spinV * dt;
 
     this.catchStars();
+    this.catchGift();
     if (this.grab) this.grabs[this.grab] = (this.grabs[this.grab] || 0) + dt;
     if (this.h <= 0 && this.vy < 0) this.land();
   }
@@ -388,12 +447,15 @@ export class Sim {
     const off = Math.abs(this.spin - turns * 180);
     const speed = this.launchV; // falling harder must not add speed
     this.h = 0;
-    if (off > c.landSketchy) {
+    const saved = off > c.landSketchy && this.saved < c.saves;
+    if (saved) this.emit('saved', { left: c.saves - ++this.saved });
+    if (this.zoneFor) this.zoneFor--;
+    if (off > c.landSketchy && !saved) {
       this.mode = 'bail';
       this.timer = c.bailTime;
       this.flow = 0;
       this.bails++;
-      this.focus = 1;
+      this.focus = c.easyStart;
       this.emit('bail');
       return;
     }
@@ -404,7 +466,7 @@ export class Sim {
     const name = [degrees || '', ...grabs.map((g) => GRAB_NAMES[g])].filter(Boolean).join(' ') || 'Straight air';
     const stale = name === this.lastTrick && name !== 'Straight air';
     if (clean) this.flow++;
-    let points = this.maxH * 50 + (degrees / 180) * 150 * (1 + degrees / 720);
+    let points = this.maxH * 50 + (degrees / 180) * 150 * (1 + degrees / 720) * c.spinPoints;
     for (const g of grabs) points += 200 + this.grabs[g] * 300;
     points *= (clean ? 1 : 0.5) * (this.pop === 'perfect' ? 1.25 : 1) * (stale ? 0.5 : 1) * this.multiplier * c.pointsMul;
     points = Math.round((points + this.starPoints * c.pointsMul) / 10) * 10;
@@ -413,7 +475,7 @@ export class Sim {
     this.score += points;
     this.landed++;
     // Bigger jumps come round faster and ask for finer timing.
-    this.focus = 1 - c.tighten * Math.max(0, Math.min(1, (this.maxH - 2) / (c.tightenAt - 2)));
+    this.focus = c.easyStart * (1 - c.tighten * Math.max(0, Math.min(1, (this.maxH - 2) / (c.tightenAt - 2))));
     this.lastTrick = name;
     this.bestHeight = Math.max(this.bestHeight, this.maxH);
     if (!this.best || points > this.best.points) this.best = { name, points };
@@ -423,20 +485,28 @@ export class Sim {
     this.v = -this.side * speed * (clean ? 1 : c.sketchyKeep);
     this.turn(-this.side);
 
+    if (clean && c.shockCount && this.maxH >= c.shockFrom) {
+      const near = this.standing(2, 16);
+      const hit = [];
+      while (near.length && hit.length < c.shockCount) hit.push(...near.splice(Math.floor(this.random() * near.length), 1));
+      for (const fan of hit) this.fall(fan);
+      this.emit('shockwave', { count: hit.length });
+    }
+
     this.xp += 12 + this.maxH * 1.5 + degrees / 90 + grabs.length * 3 + (clean ? 4 : 0) + (this.pop === 'perfect' ? 4 : 0) + this.starsHeld * 3;
     this.levelUp();
   }
 
   /** What the next upgrade costs. */
   get cost() {
-    return this.base.xpFirst + this.base.xpMore * this.level;
+    const { xpFirst, xpMore, xpSteady } = this.base, n = this.level;
+    return xpFirst + xpMore * (Math.min(n, xpSteady) + Math.max(0, n - xpSteady) / 3);
   }
 
   /** Only ever called on landing, so choosing never interrupts a swing. */
   levelUp() {
     if (this.xp < this.cost) return;
     const choices = offer(this.levels, this.random);
-    if (!choices.length) return;
     this.xp -= this.cost;
     this.level++;
     this.choices = choices;
@@ -471,35 +541,40 @@ export class Sim {
     for (const f of this.fallers) f.s = move(f.s);
   }
 
+  /** Knock a spectator into the pipe. */
+  fall(fan) {
+    this.down.add(fan.id);
+    this.fallers.push({ id: fan.id, outfit: fan.outfit, side: fan.side, s: fan.side * lipS(this.c), v: -fan.side, z: fan.z, t: 0 });
+  }
+
   /** Spectators falling in, being ridden into and being shot. */
   crowd(dt) {
-    const { c } = this, standing = (from, to) => crowdBetween(this.z + from, this.z + to, c.runLength).filter((f) => !this.down.has(f.id));
-    const fall = (fan) => {
-      this.down.add(fan.id);
-      this.fallers.push({ id: fan.id, outfit: fan.outfit, side: fan.side, s: fan.side * lipS(c), v: -fan.side, z: fan.z, t: 0 });
-    };
+    const { c } = this;
     if (c.tumbleEvery && (this.tumbleIn -= dt) <= 0) {
-      const near = standing(10, 20);
+      const near = this.standing(10, 20);
       this.tumbleIn = c.tumbleEvery * (0.7 + this.random() * 0.6);
       if (near.length) {
         const fan = near[Math.floor(this.random() * near.length)];
-        fall(fan);
+        this.fall(fan);
         this.emit('tumble', fan);
       }
     }
     if (c.shootEvery && (this.shootIn -= dt) <= 0) {
       this.shootIn = c.shootEvery;
-      const [fan] = standing(5, 26);
-      if (fan) {
-        const points = Math.round((c.shotPoints * this.multiplier * c.pointsMul) / 10) * 10;
-        this.down.add(fan.id);
-        this.shots++;
+      const fans = this.standing(5, 26), [target] = fans;
+      if (target) {
+        const reach = c.cannonReach, hit = fans.filter((f) => f === target || (f.side === target.side && f.z - target.z < reach));
+        const points = Math.round((c.shotPoints * hit.length * this.multiplier * c.pointsMul) / 10) * 10;
+        this.shots += hit.length;
         this.score += points;
-        this.xp += 1;
+        this.xp += hit.length;
         // With slippery edges too, some of them drop into the pipe.
-        const falls = c.tumbleEvery > 0 && this.random() < 0.5;
-        if (falls) fall(fan);
-        this.emit('shot', { ...fan, points, falls });
+        const falls = reach > 0 || (c.tumbleEvery > 0 && this.random() < 0.5);
+        for (const fan of hit) {
+          if (falls) this.fall(fan);
+          else this.down.add(fan.id);
+        }
+        this.emit('shot', { ...target, points, falls, big: reach > 0, ids: hit.map((f) => f.id) });
       }
     }
     const riding = this.mode === 'ride' || this.mode === 'stall';

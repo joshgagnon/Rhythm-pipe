@@ -1,6 +1,6 @@
 # That's good pipe
 
-A mobile-first snowboard half pipe game with 3D snow and 2D pixel sprites. This is the WebGL2 and plain JavaScript prototype; the plan is to port it to Godot once the feel is right.
+A mobile-first half pipe rhythm game with 3D pipes and 2D pixel sprites, from snowboarding to riding a rocket. This is the WebGL2 and plain JavaScript prototype; the plan is to port it to Godot once the feel is right.
 
 There is no build step and there are no dependencies.
 
@@ -26,7 +26,7 @@ node tools/tune.js     # how a run goes for players of different skill
 
 A timing cue shows the moment to act: purple for a switch, orange for a jump, yellow for now. The default is a meter under the rider: act when the marker reaches the bright band. It stops where you acted and says how you did: perfect, good, early, late or missed. Rings, line and arrow are alternatives in the pause menu (`src/cues.js`).
 
-The snow sets how exact perfect has to be, and the bright band shrinks to match: powder is widest, then groomed, choppy and ice. Each looks different, so you can see it coming. `window` in `src/config.js` scales them all, and is the number for progression to grow. The first few are wider, and it tightens as your jumps get higher.
+The ground sets how exact perfect has to be, and the bright band shrinks to match: on snow, powder is widest, then groomed, choppy and ice. Each looks different, so you can see it coming. `window` in `src/config.js` scales them all, and is the number for progression to grow. It tightens as your jumps get higher.
 
 A switch is timed by when you let go of the old side, just like a jump, so crossing the stick never counts against you. The push comes when you reach the new side.
 
@@ -34,21 +34,28 @@ Stars hang high above the lip (`starFrom`), out of sight. Good jumps build on ea
 
 The bar is exactly what is graded: it stops where the marker was, and nothing on it moves back. The perfect moment sits slightly before the lip (`lead`), and letting go inside the good zone launches on that step, so the jump leaves as you let go.
 
+## Levels
+
+A run goes through five levels, keeping score and upgrades: snow, a city skatepark, forest dirt, the deep sea and a space station, then round again. Each is a little harder than the last, with its own physics and four kinds of ground (`src/worlds.js`) and its own art (`src/looks.js`). Runs can start on any of them from the title screen.
+
 ## Upgrades
 
 Landings, stars and spectators fill the purple bar. When it is full the run stops at the next landing and offers three upgrades (`src/upgrades.js`). They last until the run ends.
 
-| Upgrade | Levels | What it does |
+| Upgrade | Picks | What it does |
 |---|---|---|
-| Hang time | 5 | Floats longer at the top |
-| Bigger good zone, Bigger perfect zone | 5 each | Widens that part of the bar |
-| Wider pipe, Taller pipe | 3 each | Changes the pipe's shape for more speed or height |
-| Faster board | 4 | More speed. Maxed out, it always offers skis next |
-| Skis | 1 | Much faster and higher, easier landings, double points |
-| Slippery edges | 4 | Spectators fall in, to be ridden into for points |
-| Auto blaster | 4 | Shoots spectators along the lip |
+| Hang time, Bigger timing zone, Wider pipe, Taller pipe, Faster ride | No limit | Each pick helps a little less than the last |
+| Steeper hill | No limit | Builds speed much faster, but swings come quicker and zones shrink |
+| Super spin | No limit | Spins faster and scores more, but is easier to overdo |
+| Crowd boosts | 4 | Perfect jumps get thrown speed, points or a wider zone |
+| Second chance | 3 | Turns a bail into a rough landing, once per level for each pick |
+| Shockwave | 3 | Big clean landings knock spectators in |
+| Slippery edges | 3 | Spectators fall in, to be ridden into for points |
+| Auto blaster | 3 | Shoots spectators along the lip |
+| Skis, inline skates, BMX, dolphin or rocket | 1 | After four picks of Faster ride |
+| Snowball, paint, mud, bubble or plasma cannon | 1 | After three each of Slippery edges and Auto blaster |
 
-`node tools/balance.js` plays each upgrade alone and in full runs, to check they are all worth picking.
+`node tools/balance.js` plays each upgrade alone, each level alone and full runs, to check they are all worth picking.
 
 ## Code
 
@@ -56,7 +63,8 @@ Landings, stars and spectators fill the purple bar. When it is full the run stop
 |---|---|---|
 | `src/config.js` | Every gameplay number | A `Resource` |
 | `src/sim.js` | The whole game: physics, timing, tricks, score | `_physics_process` at 120 Hz |
-| `src/upgrades.js`, `src/crowd.js` | Upgrades, and who stands where | Resources |
+| `src/worlds.js`, `src/upgrades.js`, `src/crowd.js` | Levels, upgrades, and who stands where | Resources |
+| `src/looks.js` | Colours, ground, sky, scenery and crowd of each level | Themes and materials |
 | `src/view.js`, `src/cues.js` | Pose, camera, crowd, particles, timing cues | Scene nodes, `Sprite3D` |
 | `src/renderer.js` | WebGL2 pipe and sprites: pixel art textures at full resolution, smoothed edges | `MeshInstance3D`, `Sprite3D` with mipmaps, MSAA |
 | `src/sprites.js` | Generates the pixel art | Import the PNGs from `tools/export-sprites.js` |

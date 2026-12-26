@@ -1,13 +1,16 @@
 // Turns simulation state into a scene: rider pose, camera, props, particles.
 // Reads the sim, never changes it.
-import { CELL, FAN_H, FAN_W, FOOT_Y, POSES, PROPS, YAWS, fanCell } from './sprites.js';
+import { CELL, FAN_H, FAN_W, FOOT_Y, POSES, PROPS, YAWS, fanCell, freeHand, hex } from './sprites.js';
 import { drawCue, drawGround, drawVerdict, meterSpot, verdictTime } from './cues.js';
+import { LOOKS } from './looks.js';
 import { crowdAt, hash, SLOT } from './crowd.js';
 import { surfaceAt, slopeAt, lipS } from './sim.js';
 
 const PX = 1 / 21; // metres per sprite pixel
 const DEG = Math.PI / 180;
 const YELLOW = [1, 0.82, 0.2], ORANGE = [1, 0.35, 0.2], WHITE = [1, 1, 1];
+const hexRgb = (h) => hex(h).map((v) => v / 255);
+const lookOf = (sim) => LOOKS[sim.world.id];
 const mod = (a, n) => ((a % n) + n) % n;
 const near = (from, to) => from + mod(to - from + 180, 360) - 180;
 // How closely the camera follows the rider across: more in a wide pipe, to keep them in view.
@@ -39,7 +42,9 @@ export class View {
     this.thrown = []; // spectators in flight, shot or ridden into
     this.bullets = [];
     this.aim = 0; // where the blaster points, radians
+    this.aimed = -9; // when it last had a target
     this.kick = 0; // and its recoil
+    this.now = 0; // sim time last seen
     this.reaction = null; // { mood, t, z, power, time }
   }
 
@@ -52,10 +57,11 @@ export class View {
     // Steering again before the lip can still change a jump; the launch has the last word.
     if (e.type === 'launch' && this.verdict?.jump) this.verdict.quality = e.quality;
     if (e.type === 'shot') {
-      const { c } = sim, [x, y] = this.gunAt(sim), tx = e.side * (c.flatHalf + c.radius + e.out), ty = c.radius + 1;
+      const { c } = sim, [x, y] = this.gunAt(sim).hand, tx = e.side * (c.flatHalf + c.radius + e.out), ty = c.radius + 1;
       this.bullets.push({ from: [x, y, sim.z], to: [tx, ty, e.z], t: 0, fan: e });
       // Aim as seen on screen, where distance pulls everything towards the middle.
       this.aim = Math.atan2((ty - this.cam.y) * 0.35 - (y - this.cam.y), (tx - this.cam.x) * 0.35 - (x - this.cam.x));
+      this.aimed = sim.t;
       this.kick = 1;
     }
     if (e.type === 'hit') {
@@ -64,6 +70,19 @@ export class View {
       this.burst(sim, 16, 4);
       this.sparkle(x, y + 1, e.z, 12, 5);
       if (!this.calm) this.shake = Math.max(this.shake, 0.2);
+    }
+    if (e.type === 'boost' || e.type === 'saved') {
+      const [x, y] = this.place(sim);
+      this.sparkle(x, y + 0.5, sim.z, 22, 6);
+    }
+    if (e.type === 'shockwave') {
+      // A ring racing out along the pipe and up over both lips.
+      const { c } = sim;
+      for (let i = 0; i < 44; i++) {
+        const a = (i / 44) * Math.PI * 2;
+        this.particles.push({ x: Math.cos(a) * (c.flatHalf + c.radius), y: c.radius + 0.4, z: sim.z + 4 + Math.sin(a) * 4, vx: Math.cos(a) * 9, vy: 4, vz: 12 + Math.sin(a) * 14, drag: 1.5, life: 0.5, size: 0.24, color: i % 2 ? [0.3, 0.95, 1] : WHITE });
+      }
+      if (!this.calm) this.shake = Math.max(this.shake, 0.35);
     }
     if (e.type === 'star') {
       const star = sim.stars[sim.starsHeld - 1];
@@ -85,7 +104,7 @@ export class View {
     }
     if (e.type === 'bail') this.reaction = { mood: 'shock', t: sim.t, z: sim.z, power: 1, time: 1.6 };
     if (e.type === 'done') this.reaction = { mood: 'cheer', t: sim.t, z: sim.z, power: 1, time: 1e9 };
-    if (e.type === 'launch') this.burst(sim, e.quality === 'perfect' ? 26 : 12, 4, e.quality === 'perfect' ? YELLOW : WHITE);
+    if (e.type === 'launch') this.burst(sim, e.quality === 'perfect' ? 26 : 12, 4, e.quality === 'perfect' ? YELLOW : undefined);
     if (e.type === 'pump' && e.quality === 'perfect') this.burst(sim, 14, 3, YELLOW);
     if (e.type === 'bail') {
       this.heading -= sim.spin;
@@ -155,7 +174,7 @@ export class View {
     return [x - Math.sin(a) * 0.8, y + Math.cos(a) * 0.8];
   }
 
-  burst(sim, count, speed, color = WHITE) {
+  burst(sim, count, speed, color = lookOf(sim).dust) {
     const [x, y] = this.place(sim);
     for (let i = 0; i < count; i++) {
       this.particles.push({
@@ -170,11 +189,14 @@ export class View {
   update(sim, dt, cam) {
     const { c } = sim;
     this.cam = cam;
+    // While cards are up the ride stands still, and everything around it settles.
+    const moving = sim.t !== this.now;
+    this.now = sim.t;
     const riding = sim.mode === 'ride' || sim.mode === 'stall';
     if (riding) {
       const to = near(this.heading, this.target(this.fakie));
       this.heading += (to - this.heading) * Math.min(1, dt * 11);
-      if (Math.abs(sim.v) > 4 && Math.random() < Math.abs(sim.v) * dt * 5) this.burst(sim, 1, 1.2);
+      if (moving && Math.abs(sim.v) > 4 && Math.random() < Math.abs(sim.v) * dt * 5) this.burst(sim, 1, 1.2);
       const last = this.trail.at(-1);
       if (!last || sim.z - last.z > 0.12) this.trail.push({ s: sim.s, z: sim.z, cut: this.cut });
       this.cut = false;
@@ -217,7 +239,7 @@ export class View {
     const speed = this.calm ? 0 : Math.min(1, Math.abs(sim.mode === 'air' ? sim.vy : sim.v) / 20);
     this.rush += (speed - this.rush) * (1 - Math.exp(-dt * 5));
     cam.wide = 1 + this.rush * 0.16 + this.zoom * 0.28;
-    this.shake *= Math.exp(-dt * 9);
+    this.shake = this.shake < 0.004 ? 0 : this.shake * Math.exp(-dt * (moving ? 9 : 25));
     cam.shake = this.shake;
     if (this.cue) {
       const [mx, my] = meterSpot([x, y], follow(c));
@@ -250,14 +272,14 @@ export class View {
 
   scene(sim) {
     const side = Math.sign(sim.v) || sim.side;
-    // The snow in view, nearest first: how far ahead each section starts, and its look.
-    const zones = sim.sections.map(({ from, snow }) => [from - sim.z, snow.kind])
+    // The ground in view, nearest first: how far ahead each section starts, and its look.
+    const zones = sim.sections.map(({ from, ground }) => [from - sim.z, ground.kind])
       .filter(([d], i, all) => d < 200 && (all[i + 1]?.[0] ?? 1e9) > -15).slice(0, 3);
     return {
-      config: sim.c, z: sim.z, zones,
+      look: lookOf(sim), time: this.calm ? 0 : sim.t, config: sim.c, z: sim.z, zones,
       glow: this.glow, glowSide: side, glowColor: this.cue && Math.abs(this.cue.t) <= this.cue.w.perfect ? YELLOW : ORANGE,
       ground: (r) => this.ground(r, sim),
-      sprites: (r) => { this.props(r, sim); this.stars(r, sim); this.fallen(r, sim); this.rider(r, sim); this.gun(r, sim); this.sparks(r, sim); },
+      sprites: (r) => { this.props(r, sim); this.drift(r, sim); this.stars(r, sim); this.gifts(r, sim); this.fallen(r, sim); this.rider(r, sim); this.gun(r, sim); this.sparks(r, sim); },
       overlay: (r) => {
         const v = this.verdict;
         if (v) drawVerdict(this.cueStyle, r, v, ...this.pin(v), this.calm);
@@ -275,10 +297,10 @@ export class View {
   }
 
   ground(r, sim) {
-    const w = 0.11, blue = [0.3, 0.58, 0.8, 0.75], lip = lipS(sim.c);
+    const w = 0.11, { trail } = lookOf(sim), lip = lipS(sim.c);
     for (let i = 1; i < this.trail.length; i++) {
       const a = this.trail[i - 1], b = this.trail[i];
-      if (!b.cut) this.patch(r, sim.c, [a.s - w, a.s + w], [b.s - w, b.s + w], sim.z - a.z, sim.z - b.z, blue);
+      if (!b.cut) this.patch(r, sim.c, [a.s - w, a.s + w], [b.s - w, b.s + w], sim.z - a.z, sim.z - b.z, trail);
     }
     drawGround(this.cueStyle, r, this.cue, sim.c);
     const s = sim.mode === 'air' ? sim.side * (lip - 0.5) : sim.s;
@@ -289,7 +311,7 @@ export class View {
   }
 
   props(r, sim) {
-    const { c } = sim, edge = c.flatHalf + c.radius, base = c.radius;
+    const { c } = sim, edge = c.flatHalf + c.radius, base = c.radius, { scenery } = lookOf(sim);
     const stand = (name, x, z, k = 1) => {
       const [u, v, w, h] = PROPS[name];
       r.billboard(x, base + (h * PX * k) / 2 - 0.1, sim.z - z, w * PX * k, h * PX * k, [u, v, w, h], [1, 1, 1, fade(z)]);
@@ -298,13 +320,15 @@ export class View {
     const fade = (z) => Math.max(0, Math.min(1, (sim.z + 150 - z) / 40, (z - sim.z + 7) / 3));
     for (let i = Math.ceil((sim.z + 150) / SLOT); i * SLOT > sim.z - 10; i--) {
       for (const side of [-1, 1]) {
-        const n = hash(i * 2 + side * 0.31);
-        const z = i * 3 + n * 2;
-        stand(n > 0.5 ? 'pine' : 'pine2', side * (edge + 5 + n * 17), z, 1.3 + hash(i + side) * 0.9);
+        scenery.forEach(([name, back, spread, size, more, chance], k) => {
+          if (hash(i * 5.3 + side * 1.9 + k * 7.7) > chance) return;
+          const n = hash(i * 2 + side * 0.31 + k * 3.1);
+          stand(name, side * (edge + back + n * spread), i * SLOT + n * 2, size + hash(i + side + k) * more);
+        });
         for (const { id, z: fz, m, out, outfit } of crowdAt(i, side, c.runLength)) {
           if (sim.down.has(id)) {
             // Still standing until the shot lands.
-            if (!this.bullets.some((b) => b.fan.id === id)) continue;
+            if (!this.bullets.some((b) => b.fan.ids.includes(id))) continue;
           }
           const [mood, power, since] = this.mood(sim, fz, m);
           const beat = since * (7 + m * 2), jump = this.calm ? 0 : Math.abs(Math.sin(beat)) * (0.1 + power * 0.5);
@@ -323,6 +347,29 @@ export class View {
       const [u, v, w, h] = PROPS.banner;
       r.billboard(0, base + 7, sim.z - z, edge * 2 + 2.6, 2.2, [u, v, w, h], [1, 1, 1, fade(z)]);
     }
+  }
+
+  /** Bubbles rising or seeds floating, the same ones in the same places every time. */
+  drift(r, sim) {
+    const { drift } = lookOf(sim);
+    if (!drift) return;
+    const { color, rise, size } = drift, t = this.calm ? 0 : sim.t;
+    for (let i = Math.floor(sim.z / 1.5); i * 1.5 < sim.z + 55; i++) {
+      const a = hash(i * 1.3), b = hash(i * 2.9), z = i * 1.5, y = mod(b * 14 + t * rise * (0.6 + a), 14);
+      const seen = Math.max(0, Math.min(1, y, (14 - y) / 3, (z - sim.z + 2) / 4, (sim.z + 55 - z) / 15));
+      const k = size * (0.6 + b);
+      r.billboard((a - 0.5) * 26 + Math.sin(t + i) * 0.4, y, sim.z - z, k, k, null, [...color, seen * 0.75]);
+    }
+  }
+
+  /** A boost on its way from someone in the crowd to the rider. */
+  gifts(r, sim) {
+    const { gift, c } = sim;
+    if (!gift || gift.got || sim.mode !== 'air') return;
+    const k = Math.min(1, sim.airT / gift.at), [x, y] = this.place(sim), [u, v, w, h] = PROPS[gift.kind];
+    const from = [gift.fan.side * (c.flatHalf + c.radius + gift.fan.out), c.radius + 1.8, gift.fan.z];
+    const at = [x, y + 0.6, sim.z].map((to, i) => from[i] + (to - from[i]) * k);
+    r.billboard(at[0], at[1] + Math.sin(k * Math.PI) * 1.5, sim.z - at[2] + 0.42, w * PX * 1.1, h * PX * 1.1, [u, v, w, h], [1, 1, 1, 1], this.calm ? 0 : (1 - k) * 9);
   }
 
   stars(r, sim) {
@@ -357,25 +404,8 @@ export class View {
     }
   }
 
-  gunAt(sim) {
-    const [x, y] = this.place(sim);
-    return [x - Math.sign(x || 1) * 1.3, y + 1.35 + (this.calm ? 0 : Math.sin(sim.t * 4) * 0.08)];
-  }
-
-  /** The blaster hovers by the rider's shoulder and does its own aiming. */
-  gun(r, sim) {
-    if (!sim.levels.gun) return;
-    const [x, y] = this.gunAt(sim), [u, v, w, h] = PROPS.gun, size = PX * 1.25, back = this.kick * 0.35;
-    const left = Math.cos(this.aim) < 0, roll = left ? this.aim + Math.PI : this.aim;
-    r.billboard(x - Math.cos(this.aim) * back, y - Math.sin(this.aim) * back, 0.45, w * size, h * size, left ? [u + w, v, -w, h] : [u, v, w, h], [1, 1, 1, 1], roll);
-    for (const { from, to, t } of this.bullets) {
-      const at = from.map((a, i) => a + (to[i] - a) * t);
-      r.billboard(at[0], at[1], sim.z - at[2] + 0.3, 0.42, 0.42, null, [0.06, 0.1, 0.2, 1]);
-      r.billboard(at[0], at[1], sim.z - at[2] + 0.31, 0.28, 0.28, null, [1, 0.82, 0.2, 1]);
-    }
-  }
-
-  rider(r, sim) {
+  /** How the rider is drawn just now: [x, y] of the middle of the cell, lean, pose and heading. */
+  figure(sim) {
     const { c } = sim;
     const [x, y] = this.place(sim);
     let roll = slopeAt(c, sim.s), yaw = this.heading, pose = 'ride';
@@ -392,8 +422,37 @@ export class View {
     const col = mod(Math.round((yaw * DEG) / ((Math.PI * 2) / YAWS)), YAWS);
     // The cell is centred on the body, about 17 pixels above the board.
     const up = (FOOT_Y - 17 - CELL / 2) * PX;
-    r.billboard(x - Math.sin(roll) * up, y + Math.cos(roll) * up, 0.4, CELL * PX, CELL * PX,
-      [col * CELL, (POSES.indexOf(pose) + (sim.levels.skis ? POSES.length : 0)) * CELL, CELL, CELL], WHITE.concat(1), roll);
+    return { x: x - Math.sin(roll) * up, y: y + Math.cos(roll) * up, roll, pose, col, special: Boolean(sim.levels.special) };
+  }
+
+  /** The free hand, and the way it points the blaster: at the last target, then back to rest. */
+  gunAt(sim) {
+    const f = this.figure(sim), [px, py, depth] = freeHand(lookOf(sim), f.pose, f.col, f.special);
+    const dx = (px - CELL / 2) * PX, dy = (CELL / 2 - py) * PX, c = Math.cos(f.roll), s = Math.sin(f.roll);
+    const rest = f.roll + (dx < 0 ? Math.PI - 0.4 : 0.4);
+    return { hand: [f.x + dx * c - dy * s, f.y + dx * s + dy * c], aim: sim.t - this.aimed < 0.45 ? this.aim : rest, front: depth >= 0 };
+  }
+
+  /** Held in whichever hand is free, and turned to face what it shoots. */
+  gun(r, sim) {
+    for (const { from, to, t, fan } of this.bullets) {
+      const at = from.map((a, i) => a + (to[i] - a) * t), k = fan.big ? 2.6 : 1, ball = fan.big ? hexRgb(lookOf(sim).ball) : YELLOW;
+      const y = at[1] + (fan.big ? Math.sin(t * Math.PI) * 0.8 : 0);
+      r.billboard(at[0], y, sim.z - at[2] + 0.5, 0.34 * k, 0.34 * k, null, [0.06, 0.1, 0.2, 1]);
+      r.billboard(at[0], y, sim.z - at[2] + 0.51, 0.34 * k - 0.12, 0.34 * k - 0.12, null, [...ball, 1]);
+    }
+    if (!sim.levels.gun) return;
+    const { hand, aim, front } = this.gunAt(sim), [name, gx, gy] = sim.levels.cannon ? ['cannon', 8, 7] : ['gun', 7, 5];
+    const [u, v, w, h] = PROPS[name], left = Math.cos(aim) < 0, roll = left ? aim + Math.PI : aim;
+    // From the grip to the middle of the picture, and back a little with each shot.
+    const size = PX * 0.85, dx = (left ? -gx : gx) * size, dy = gy * size, c = Math.cos(roll), s = Math.sin(roll), back = this.kick * 0.3;
+    r.billboard(hand[0] + dx * c - dy * s - Math.cos(aim) * back, hand[1] + dx * s + dy * c - Math.sin(aim) * back, front ? 0.41 : 0.39,
+      w * size, h * size, left ? [u + w, v, -w, h] : [u, v, w, h], [1, 1, 1, 1], roll);
+  }
+
+  rider(r, sim) {
+    const { x, y, roll, pose, col, special } = this.figure(sim);
+    r.billboard(x, y, 0.4, CELL * PX, CELL * PX, [col * CELL, (POSES.indexOf(pose) + (special ? POSES.length : 0)) * CELL, CELL, CELL], WHITE.concat(1), roll);
   }
 
   sparks(r, sim) {
