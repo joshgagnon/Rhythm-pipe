@@ -19,6 +19,7 @@ export const DEFAULTS = {
   // Timing. The snow sets the perfect window (see SNOW); this scales it, and is
   // the number for progression to grow.
   window: 1,
+  goodSize: 1, // scales the good zone
   easyStart: 1.25, // wider by this much until the first landing
   tighten: 0.4, // share of the window lost by the time jumps reach tightenAt metres
   tightenAt: 12,
@@ -57,6 +58,17 @@ export const DEFAULTS = {
   starSight: 2.4, // how far below a star it starts to show
   starPoints: 150, // the first; each one higher is worth this much more
   bigStarPoints: 800, // at the top of a perfect jump
+
+  // Levelling up: landings fill the bar, then pick one of three upgrades (upgrades.js)
+  xpFirst: 45, // for the first upgrade
+  xpMore: 18, // extra for each one after
+  pointsMul: 1,
+
+  // Spectators in the way: off until the upgrades turn them on
+  tumbleEvery: 0, // seconds between spectators falling in, 0 for never
+  shootEvery: 0, // seconds between shots, 0 for never
+  hitPoints: 300,
+  shotPoints: 70,
 
   // Landing
   landClean: 22,
@@ -97,5 +109,7 @@ export const TUNABLES = [
   ['landClean', 'Clean landing angle', 5, 60, 1],
   ['landSketchy', 'Bail angle', 20, 90, 1],
   ['forwardSpeed', 'Downhill speed', 2, 24, 0.5],
-  ['runLength', 'Run length', 100, 1500, 20],
+  ['xpFirst', 'First upgrade cost', 10, 200, 5],
+  ['xpMore', 'Extra cost per upgrade', 0, 60, 1],
+  ['runLength', 'Run length', 100, 2000, 20],
 ];

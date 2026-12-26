@@ -8,15 +8,17 @@ export const FOOT_Y = 41; // row of the board's base within a cell
 
 // Scenery sits on a row under the rider: [column, row, width, height] in pixels.
 // Gaps between them stop neighbours bleeding in when they shrink with distance.
-const PROP_Y = POSES.length * CELL;
+// The rider has every pose twice: on a board, then on skis.
+const PROP_Y = POSES.length * 2 * CELL;
 export const PROPS = {
   pine: [0, PROP_Y, 48, 80],
   pine2: [56, PROP_Y, 48, 80],
   flag: [112, PROP_Y, 24, 48],
   star: [144, PROP_Y, 24, 24],
   bigstar: [176, PROP_Y, 24, 24],
-  banner: [208, PROP_Y, 224, 40],
+  banner: [928, PROP_Y, 312, 40],
   post: [440, PROP_Y, 12, 80],
+  gun: [880, PROP_Y, 32, 20],
 };
 export const ATLAS_W = CELL * YAWS;
 
@@ -57,9 +59,13 @@ const MATERIALS = {
   goggle: ['#0f5c78', '#22b3d6', '#b8f4ff'],
   board: ['#8d1457', '#ff2e88', '#ff86bb'],
   tip: ['#b8c4d8', '#ffffff', '#ffffff'],
+  pom: ['#b8c4d8', '#ffffff', '#ffffff'],
+  ski: ['#0f7f92', '#1fd0d6', '#a6fff4'],
+  pole: ['#34343f', '#8b93a7', '#d5dbe8'],
 };
 for (const k in MATERIALS) MATERIALS[k] = MATERIALS[k].map(hex);
 const INK = hex('#0f1a33');
+const AHEAD = ['ski', 'tip', 'face', 'beanie', 'pom', 'goggle'];
 
 function skeleton(pose) {
   // Local axes: x to the nose, y up, z out over the toe edge.
@@ -81,14 +87,18 @@ function skeleton(pose) {
   return { hip, chest, head, hands, lift, crouch };
 }
 
-function rider(put, pose, yaw) {
-  const { hip, chest, head, hands, lift, crouch } = skeleton(pose);
+function rider(put, pose, yaw, skis = false) {
+  const { hip, chest, hands, lift, crouch, ...body } = skeleton(pose);
+  const head = skis ? [body.head[2], body.head[1], -body.head[0]] : body.head;
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const depth = new Float32Array(CELL * CELL).fill(-99);
   const mat = new Array(CELL * CELL);
 
   // Soft-shaded dot; many of them along a line make a limb.
-  const ball = (p, r, m) => {
+  // On skis the body faces the way it travels, a quarter turn from a boarder's stance.
+  // Skis and head already do: boarders look along the board too.
+  const ball = (q0, r, m) => {
+    const p = skis && !AHEAD.includes(m) ? [q0[2], q0[1], -q0[0]] : q0;
     const x = p[0] * cy + p[2] * sy, z = -p[0] * sy + p[2] * cy;
     const px = CELL / 2 + x, py = FOOT_Y - p[1] + z * 0.28;
     for (let j = Math.floor(py - r); j <= py + r; j++) {
@@ -111,7 +121,11 @@ function rider(put, pose, yaw) {
   };
 
   const footZ = pose === 'method' ? -4 : 0;
-  for (let x = -15; x <= 15; x += 0.5) {
+  if (skis) for (const side of [1, -1]) for (let x = -14; x <= 17; x += 0.5) {
+    const tip = Math.max(0, x - 13);
+    ball([x, tip * 0.7 - lift * 0.6, side * 3.4], 1.35, x > 13 ? 'tip' : 'ski');
+  }
+  else for (let x = -15; x <= 15; x += 0.5) {
     const end = Math.max(0, Math.abs(x) - 12);
     const w = 2.6 - end * 0.35;
     for (let z = -w; z <= w; z += 0.6) {
@@ -119,7 +133,7 @@ function rider(put, pose, yaw) {
     }
   }
   for (const side of [1, -1]) {
-    const foot = [side * 6.5, 2.4 - lift * 0.6, footZ];
+    const foot = [side * (skis ? 3.4 : 6.5), 2.4 - lift * 0.6, skis ? 0 : footZ];
     const knee = [side * (6 + crouch * 2), (foot[1] + hip[1]) / 2 + 1.5, 2.5 + crouch * 2.5 + footZ / 2];
     limb([foot[0], foot[1], foot[2] - 0.5], [foot[0], foot[1], foot[2] + 1.8], 2, 1.8, 'boot');
     limb(foot, knee, 2.1, 2.5, 'pants');
@@ -130,11 +144,12 @@ function rider(put, pose, yaw) {
     limb(shoulder, elbow, 2.2, 2, 'sleeve');
     limb(elbow, hand, 2, 1.6, 'sleeve');
     ball(hand, 1.9, 'glove');
+    if (skis) limb(hand, [hand[0] + side * 2, Math.max(1, hand[1] - 13), hand[2] - 9], 0.8, 0.8, 'pole');
   }
   limb(hip, chest, 3.7, 4.3, 'jacket');
   ball(head, 3.7, 'face');
   ball([head[0] - 0.3, head[1] + 1.4, head[2] - 0.7], 4, 'beanie');
-  ball([head[0] - 0.3, head[1] + 5.6, head[2] - 0.7], 1.5, 'tip');
+  ball([head[0] - 0.3, head[1] + 5.6, head[2] - 0.7], 1.5, 'pom');
   for (let a = -0.9; a <= 0.9; a += 0.3) {
     ball([head[0] + Math.cos(a) * 2.9, head[1] - 0.2, head[2] + 0.8 + Math.sin(a) * 2.9], 1.4, 'goggle');
   }
@@ -223,7 +238,7 @@ function spectator(put, look, mood, outfit) {
 // 5x7 letters, only the ones the banner and labels need.
 const FONT = {
   F: '11111100001000011110100001000010000', D: '11110100011000110001100011000111110',
-  A: '01110100011000111111100011000110001', '!': '00100001000010000100001000000000100',
+  A: '01110100011000111111100011000110001', "'": '00100001000100000000000000000000000', '!': '00100001000010000100001000000000100',
   L: '10000100001000010000100001000011111', O: '01110100011000110001100011000101110',
   G: '01111100001000010011100011000101111', S: '01111100001000001110000010000111110',
   W: '10001100011000110101101011101110001', C: '01111100001000010000100001000001111',
@@ -240,7 +255,10 @@ export function buildAtlas() {
     data[k] = c[0]; data[k + 1] = c[1]; data[k + 2] = c[2]; data[k + 3] = 255;
   };
   POSES.forEach((pose, row) => {
-    for (let i = 0; i < YAWS; i++) rider(at(i * CELL, row * CELL), pose, (i / YAWS) * Math.PI * 2);
+    for (let i = 0; i < YAWS; i++) {
+      rider(at(i * CELL, row * CELL), pose, (i / YAWS) * Math.PI * 2);
+      rider(at(i * CELL, (row + POSES.length) * CELL), pose, (i / YAWS) * Math.PI * 2, true);
+    }
   });
   const box = (put, x, y, w, h, c) => {
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, hex(c));
@@ -259,12 +277,17 @@ export function buildAtlas() {
     }
   });
 
+  // The blaster, pointing right.
+  const g = put('gun');
+  box(g, 1, 3, 23, 11, '#0f1a33'); box(g, 23, 5, 8, 7, '#0f1a33'); box(g, 5, 13, 8, 7, '#0f1a33');
+  box(g, 3, 5, 19, 7, '#8f5bd6'); box(g, 3, 5, 19, 2, '#c39bff'); box(g, 3, 10, 19, 2, '#6237a3');
+  box(g, 7, 12, 4, 6, '#6237a3'); box(g, 22, 7, 7, 3, '#ffcf33'); box(g, 8, 7, 3, 3, '#1fd0d6'); box(g, 13, 7, 3, 3, '#1fd0d6');
   star(put('star'), ['#fff2a8', '#ffcf33', '#f09a1a']);
   star(put('bigstar'), ['#ffd0e6', '#ff4f9a', '#c41f70']);
 
   const b = put('banner');
-  box(b, 0, 0, 224, 40, '#0f1a33'); box(b, 2, 2, 220, 36, '#f0452b'); box(b, 2, 32, 220, 6, '#a82323');
-  [...'RHYTHM PIPE'].forEach((ch, n) => {
+  box(b, 0, 0, 312, 40, '#0f1a33'); box(b, 2, 2, 308, 36, '#f0452b'); box(b, 2, 32, 308, 6, '#a82323');
+  [..."THAT'S GOOD PIPE"].forEach((ch, n) => {
     [...(FONT[ch] || '')].forEach((bit, k) => {
       if (bit === '1') box(b, 14 + n * 18 + (k % 5) * 3, 6 + Math.floor(k / 5) * 3, 3, 3, '#ffffff');
     });
@@ -349,3 +372,17 @@ export function buildMountains() {
   }
   return { data, width, height };
 }
+
+// Icons for the upgrade cards, 16 by 16: [x, y, width, height, colour] boxes.
+const K = '#0f1a33';
+export const ICONS = {
+  hang: [[3, 2, 10, 1, K], [2, 3, 12, 4, K], [3, 3, 10, 3, '#f0452b'], [6, 3, 4, 3, '#fff'], [3, 7, 1, 3, K], [12, 7, 1, 3, K], [5, 9, 1, 2, K], [10, 9, 1, 2, K], [6, 10, 4, 4, K], [7, 11, 2, 2, '#ffcf33']],
+  good: [[0, 5, 16, 6, K], [1, 6, 14, 4, '#fff'], [3, 6, 10, 4, '#ffb394'], [7, 3, 2, 10, K]],
+  perfect: [[0, 5, 16, 6, K], [1, 6, 14, 4, '#fff'], [4, 6, 8, 4, '#ffcf33'], [7, 3, 2, 10, K], [2, 1, 2, 2, '#f09a1a'], [12, 1, 2, 2, '#f09a1a'], [2, 13, 2, 2, '#f09a1a'], [12, 13, 2, 2, '#f09a1a']],
+  wide: [[0, 3, 2, 7, K], [14, 3, 2, 7, K], [1, 9, 2, 3, K], [13, 9, 2, 3, K], [2, 11, 12, 2, K], [3, 6, 10, 2, '#f0452b'], [4, 5, 1, 4, '#f0452b'], [11, 5, 1, 4, '#f0452b'], [5, 4, 1, 6, '#f0452b'], [10, 4, 1, 6, '#f0452b']],
+  tall: [[0, 1, 2, 11, K], [14, 1, 2, 11, K], [1, 11, 2, 2, K], [13, 11, 2, 2, K], [2, 13, 12, 2, K], [7, 2, 2, 9, '#f0452b'], [6, 3, 4, 1, '#f0452b'], [5, 4, 6, 1, '#f0452b'], [4, 5, 8, 1, '#f0452b']],
+  board: [[1, 8, 14, 4, K], [0, 6, 3, 4, K], [13, 6, 3, 4, K], [2, 9, 12, 2, '#ff2e88'], [1, 7, 1, 2, '#fff'], [14, 7, 1, 2, '#fff'], [4, 7, 3, 1, K], [9, 7, 3, 1, K], [2, 3, 6, 1, '#22b3d6'], [5, 5, 7, 1, '#22b3d6'], [4, 14, 8, 1, '#22b3d6']],
+  skis: [[3, 1, 4, 14, K], [9, 1, 4, 14, K], [4, 2, 2, 12, '#1fd0d6'], [10, 2, 2, 12, '#1fd0d6'], [4, 2, 2, 2, '#fff'], [10, 2, 2, 2, '#fff'], [3, 8, 4, 2, K], [9, 8, 4, 2, K]],
+  tumble: [[2, 3, 5, 5, K], [3, 4, 3, 3, '#f0b48c'], [5, 6, 7, 6, K], [6, 7, 5, 4, '#22b3d6'], [10, 10, 5, 2, K], [9, 4, 2, 3, K], [3, 9, 3, 2, K], [0, 14, 16, 1, '#6fb7dc'], [12, 1, 1, 3, '#f0452b'], [14, 3, 1, 3, '#f0452b']],
+  gun: [[1, 4, 11, 6, K], [11, 5, 5, 4, K], [3, 9, 4, 5, K], [2, 5, 9, 4, '#8f5bd6'], [2, 5, 9, 1, '#c39bff'], [11, 6, 4, 2, '#ffcf33'], [4, 9, 2, 4, '#6237a3'], [5, 6, 2, 2, '#1fd0d6']],
+};

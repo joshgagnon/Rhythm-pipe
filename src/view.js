@@ -1,7 +1,8 @@
 // Turns simulation state into a scene: rider pose, camera, props, particles.
 // Reads the sim, never changes it.
-import { CELL, FAN_H, FAN_W, FOOT_Y, OUTFITS, POSES, PROPS, YAWS, fanCell } from './sprites.js';
+import { CELL, FAN_H, FAN_W, FOOT_Y, POSES, PROPS, YAWS, fanCell } from './sprites.js';
 import { drawCue, drawGround, drawVerdict, meterSpot, verdictTime } from './cues.js';
+import { crowdAt, hash, SLOT } from './crowd.js';
 import { surfaceAt, slopeAt, lipS } from './sim.js';
 
 const PX = 1 / 21; // metres per sprite pixel
@@ -9,7 +10,8 @@ const DEG = Math.PI / 180;
 const YELLOW = [1, 0.82, 0.2], ORANGE = [1, 0.35, 0.2], WHITE = [1, 1, 1];
 const mod = (a, n) => ((a % n) + n) % n;
 const near = (from, to) => from + mod(to - from + 180, 360) - 180;
-const hash = (n) => mod(Math.sin(n * 127.1) * 43758.5453, 1);
+// How closely the camera follows the rider across: more in a wide pipe, to keep them in view.
+const follow = (c) => 1 - 2.7 / (c.flatHalf + c.radius);
 
 export class View {
   constructor(reduceMotion, cueStyle) {
@@ -34,17 +36,35 @@ export class View {
     this.shake = 0;
     this.rush = 0;
     this.zoom = 0; // 0 to 1, pulled back to show the stars
+    this.thrown = []; // spectators in flight, shot or ridden into
+    this.bullets = [];
+    this.aim = 0; // where the blaster points, radians
+    this.kick = 0; // and its recoil
     this.reaction = null; // { mood, t, z, power, time }
   }
 
   event(e, sim) {
     if (e.type === 'act') {
       // Held where it was last drawn, whatever the rider and camera do next.
-      const [x, y] = this.spot || meterSpot(this.place(sim)).map((v, i) => v - (i ? this.cam.y : this.cam.x));
+      const [x, y] = this.spot || meterSpot(this.place(sim), follow(sim.c)).map((v, i) => v - (i ? this.cam.y : this.cam.x));
       this.verdict = { t: e.off, w: e.w, wide: this.cam.wide, jump: e.jump, quality: e.quality, age: 0, x, y };
     }
     // Steering again before the lip can still change a jump; the launch has the last word.
     if (e.type === 'launch' && this.verdict?.jump) this.verdict.quality = e.quality;
+    if (e.type === 'shot') {
+      const { c } = sim, [x, y] = this.gunAt(sim), tx = e.side * (c.flatHalf + c.radius + e.out), ty = c.radius + 1;
+      this.bullets.push({ from: [x, y, sim.z], to: [tx, ty, e.z], t: 0, fan: e });
+      // Aim as seen on screen, where distance pulls everything towards the middle.
+      this.aim = Math.atan2((ty - this.cam.y) * 0.35 - (y - this.cam.y), (tx - this.cam.x) * 0.35 - (x - this.cam.x));
+      this.kick = 1;
+    }
+    if (e.type === 'hit') {
+      const [x, y] = surfaceAt(sim.c, e.s);
+      this.throw(e.outfit, x, y + 1, e.z, (Math.sign(sim.v) || 1) * (7 + Math.random() * 4), 15, 27);
+      this.burst(sim, 16, 4);
+      this.sparkle(x, y + 1, e.z, 12, 5);
+      if (!this.calm) this.shake = Math.max(this.shake, 0.2);
+    }
     if (e.type === 'star') {
       const star = sim.stars[sim.starsHeld - 1];
       this.sparkle(this.starX(sim, star), sim.c.radius + star.h, star.z, e.big ? 34 : 12, e.big ? 7 : 4);
@@ -72,6 +92,11 @@ export class View {
       this.burst(sim, 50, 5);
       if (!this.calm) this.shake = 0.5;
     }
+  }
+
+  /** Someone sent flying: from [x, y, z] at a given speed, spinning as they go. */
+  throw(outfit, x, y, z, vx, vy, vz) {
+    this.thrown.push({ outfit, x, y, z, vx, vy, vz, spin: (vx > 0 ? -1 : 1) * 11, t: 0 });
   }
 
   /** Stars hang over the lip, in the line the rider flies. */
@@ -161,6 +186,20 @@ export class View {
       if (p.drag) { const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= k; p.vz *= k; }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     }
+    for (const b of this.bullets) {
+      b.t += dt / 0.13;
+      if (b.t < 1) continue;
+      const [x, y, z] = b.to;
+      this.sparkle(x, y + 0.4, z, 8, 3);
+      if (!b.fan.falls) this.throw(b.fan.outfit, x, y, z, b.fan.side * 8, 9, 14);
+    }
+    this.bullets = this.bullets.filter((b) => b.t < 1);
+    for (const f of this.thrown) {
+      f.t += dt; f.vy -= 20 * dt;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+    }
+    this.thrown = this.thrown.filter((f) => f.t < 0.9);
+    this.kick *= Math.exp(-dt * 14);
     this.particles = this.particles.filter((p) => p.life > 0).slice(-300);
 
     this.cue = this.findCue(sim);
@@ -168,11 +207,12 @@ export class View {
     this.glow = this.cue?.jump ? Math.min(1, 1.1 - this.cue.t / 0.6) : 0;
 
     const [x, y] = this.place(sim), k = 1 - Math.exp(-dt * 10);
-    cam.x += (x * 0.55 - cam.x) * k;
+    cam.x += (x * follow(c) - cam.x) * k;
     // The higher the jump, the further back the view goes, on its way up to the stars.
     const height = sim.mode === 'air' ? Math.max(0, Math.min(1, (sim.h - 3) / (c.starFrom - 3))) : 0;
     this.zoom += (height * height * (3 - 2 * height) - this.zoom) * (1 - Math.exp(-dt * 6));
-    cam.y += (3.4 + y * 0.62 + this.zoom * 1.2 - cam.y) * k;
+    // Very high jumps are followed all the way up.
+    cam.y += (Math.max(3.4 + y * 0.62 + this.zoom * 1.2, y - 0.9) - cam.y) * k;
     // The view widens with speed.
     const speed = this.calm ? 0 : Math.min(1, Math.abs(sim.mode === 'air' ? sim.vy : sim.v) / 20);
     this.rush += (speed - this.rush) * (1 - Math.exp(-dt * 5));
@@ -180,7 +220,7 @@ export class View {
     this.shake *= Math.exp(-dt * 9);
     cam.shake = this.shake;
     if (this.cue) {
-      const [mx, my] = meterSpot([x, y]);
+      const [mx, my] = meterSpot([x, y], follow(c));
       this.spot = [mx - cam.x, my - cam.y];
     }
   }
@@ -217,11 +257,11 @@ export class View {
       config: sim.c, z: sim.z, zones,
       glow: this.glow, glowSide: side, glowColor: this.cue && Math.abs(this.cue.t) <= this.cue.w.perfect ? YELLOW : ORANGE,
       ground: (r) => this.ground(r, sim),
-      sprites: (r) => { this.props(r, sim); this.stars(r, sim); this.rider(r, sim); this.sparks(r, sim); },
+      sprites: (r) => { this.props(r, sim); this.stars(r, sim); this.fallen(r, sim); this.rider(r, sim); this.gun(r, sim); this.sparks(r, sim); },
       overlay: (r) => {
         const v = this.verdict;
         if (v) drawVerdict(this.cueStyle, r, v, ...this.pin(v), this.calm);
-        else drawCue(this.cueStyle, r, this.cue, sim.c, this.place(sim));
+        else drawCue(this.cueStyle, r, this.cue, sim.c, this.place(sim), meterSpot(this.place(sim), follow(sim.c)));
       },
     };
   }
@@ -256,22 +296,22 @@ export class View {
     };
     // Scenery fades in far away and out as it reaches the camera.
     const fade = (z) => Math.max(0, Math.min(1, (sim.z + 150 - z) / 40, (z - sim.z + 7) / 3));
-    for (let i = Math.ceil((sim.z + 150) / 3); i * 3 > sim.z - 10; i--) {
+    for (let i = Math.ceil((sim.z + 150) / SLOT); i * SLOT > sim.z - 10; i--) {
       for (const side of [-1, 1]) {
         const n = hash(i * 2 + side * 0.31);
         const z = i * 3 + n * 2;
         stand(n > 0.5 ? 'pine' : 'pine2', side * (edge + 5 + n * 17), z, 1.3 + hash(i + side) * 0.9);
-        // Spectators bunch up, with a full house at the start and finish.
-        const full = z < 40 || z > c.runLength - 50;
-        const count = full ? 3 : Math.floor(hash(Math.floor(i / 4) * 3 + side * 9) * 4);
-        for (let k = 0; k < count; k++) {
-          const m = hash(i * 7 + k * 1.7 + side * 0.23), fz = i * 3 + k + m * 0.8;
+        for (const { id, z: fz, m, out, outfit } of crowdAt(i, side, c.runLength)) {
+          if (sim.down.has(id)) {
+            // Still standing until the shot lands.
+            if (!this.bullets.some((b) => b.fan.id === id)) continue;
+          }
           const [mood, power, since] = this.mood(sim, fz, m);
           const beat = since * (7 + m * 2), jump = this.calm ? 0 : Math.abs(Math.sin(beat)) * (0.1 + power * 0.5);
           const pose = mood === 'cheer' && !this.calm && Math.sin(beat * 0.5) > 0 ? 'cheer2' : mood;
-          const [u, v, w, h] = fanCell(Math.floor(hash(i * 3.3 + k * 5.1 + side) * OUTFITS.length), pose);
+          const [u, v, w, h] = fanCell(outfit, pose);
           const sway = mood === 'idle' && !this.calm ? Math.sin(sim.t * 2 + m * 20) * 0.02 : 0;
-          r.billboard(side * (edge + 1.2 + (k % 2) * 0.9 + m * 0.5), base + (FAN_H * PX) / 2 - 0.1 + (mood === 'cheer' ? jump : sway),
+          r.billboard(side * (edge + out), base + (FAN_H * PX) / 2 - 0.1 + (mood === 'cheer' ? jump : sway),
             sim.z - fz, FAN_W * PX, FAN_H * PX, side < 0 ? [u, v, w, h] : [u + w, v, -w, h], [1, 1, 1, fade(fz)]);
         }
       }
@@ -281,7 +321,7 @@ export class View {
       if (z < sim.z - 8 || z > sim.z + 150) continue;
       for (const side of [-1, 1]) stand('post', side * (edge + 1), z, 2);
       const [u, v, w, h] = PROPS.banner;
-      r.billboard(0, base + 7, sim.z - z, edge * 2 + 2.6, 2.6, [u, v, w, h], [1, 1, 1, fade(z)]);
+      r.billboard(0, base + 7, sim.z - z, edge * 2 + 2.6, 2.2, [u, v, w, h], [1, 1, 1, fade(z)]);
     }
   }
 
@@ -297,6 +337,41 @@ export class View {
       const size = PX * (star.big ? 1.7 : 1.15), bob = this.calm ? 0 : Math.sin(sim.t * 5 + i) * 0.06;
       r.billboard(this.starX(sim, star), c.radius + star.h + bob, sim.z - star.z, w * size, h * size, [u, v, w, h],
         [1, 1, 1, shows], this.calm ? 0 : Math.sin(sim.t * 3 + i * 0.7) * 0.15);
+    }
+  }
+
+  /** Spectators in the pipe, and those sent flying. */
+  fallen(r, sim) {
+    const { c } = sim, w = FAN_W * PX, h = FAN_H * PX;
+    for (const f of sim.fallers) {
+      const near = Math.max(0, Math.min(1, (f.z - sim.z + 2.5) / 2)); // gone before they block the view
+      if (!near) continue;
+      const [x, y] = surfaceAt(c, f.s), a = slopeAt(c, f.s), up = 0.95;
+      // Head over heels while sliding fast, then sitting up and waving.
+      const speed = Math.min(1, Math.abs(f.v) / 5), roll = this.calm ? a : a - Math.sign(f.v) * f.t * 7 * (speed > 0.5 ? 1 : 0);
+      const cell = fanCell(f.outfit, speed > 0.5 || Math.sin(f.t * 9) > 0 ? 'shock' : 'cheer2');
+      r.billboard(x - Math.sin(a) * up, y + Math.cos(a) * up, sim.z - f.z, w, h, cell, [1, 1, 1, near], roll);
+    }
+    for (const f of this.thrown) {
+      r.billboard(f.x, f.y, sim.z - f.z, w, h, fanCell(f.outfit, 'shock'), [1, 1, 1, Math.min(1, (0.9 - f.t) * 4)], this.calm ? 0 : f.spin * f.t);
+    }
+  }
+
+  gunAt(sim) {
+    const [x, y] = this.place(sim);
+    return [x - Math.sign(x || 1) * 1.3, y + 1.35 + (this.calm ? 0 : Math.sin(sim.t * 4) * 0.08)];
+  }
+
+  /** The blaster hovers by the rider's shoulder and does its own aiming. */
+  gun(r, sim) {
+    if (!sim.levels.gun) return;
+    const [x, y] = this.gunAt(sim), [u, v, w, h] = PROPS.gun, size = PX * 1.25, back = this.kick * 0.35;
+    const left = Math.cos(this.aim) < 0, roll = left ? this.aim + Math.PI : this.aim;
+    r.billboard(x - Math.cos(this.aim) * back, y - Math.sin(this.aim) * back, 0.45, w * size, h * size, left ? [u + w, v, -w, h] : [u, v, w, h], [1, 1, 1, 1], roll);
+    for (const { from, to, t } of this.bullets) {
+      const at = from.map((a, i) => a + (to[i] - a) * t);
+      r.billboard(at[0], at[1], sim.z - at[2] + 0.3, 0.42, 0.42, null, [0.06, 0.1, 0.2, 1]);
+      r.billboard(at[0], at[1], sim.z - at[2] + 0.31, 0.28, 0.28, null, [1, 0.82, 0.2, 1]);
     }
   }
 
@@ -318,7 +393,7 @@ export class View {
     // The cell is centred on the body, about 17 pixels above the board.
     const up = (FOOT_Y - 17 - CELL / 2) * PX;
     r.billboard(x - Math.sin(roll) * up, y + Math.cos(roll) * up, 0.4, CELL * PX, CELL * PX,
-      [col * CELL, POSES.indexOf(pose) * CELL, CELL, CELL], WHITE.concat(1), roll);
+      [col * CELL, (POSES.indexOf(pose) + (sim.levels.skis ? POSES.length : 0)) * CELL, CELL, CELL], WHITE.concat(1), roll);
   }
 
   sparks(r, sim) {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP, surfaceAt, lipS } from '../src/sim.js';
 import { DEFAULTS, SNOW } from '../src/config.js';
+import { UPGRADES, offer } from '../src/upgrades.js';
 import { View } from '../src/view.js';
 import { play, hold } from './bots.js';
 
@@ -298,3 +299,79 @@ test('it takes many good jumps in a row to reach the stars', () => {
 });
 
 test('step is fixed', () => assert.equal(STEP, 1 / 120));
+
+const first = (choices) => choices[0];
+
+test('upgrades come at landings, three different ones at a time, and freeze the run', () => {
+  const sim = new Sim({ ...DEFAULTS, xpFirst: 1, xpMore: 999 });
+  sim.s = lipS(sim.c);
+  sim.v = 10;
+  sim.launch('perfect');
+  run(sim, { dir: 0, grab: null }, (s) => s.mode !== 'air');
+  assert.equal(new Set(sim.choices).size, 3);
+  const { t, s } = sim;
+  for (let i = 0; i < 50; i++) sim.step({ dir: 1, grab: null });
+  assert.deepEqual([sim.t, sim.s], [t, s]);
+  sim.choose('nonsense');
+  assert.ok(sim.choices, 'only what is on offer');
+  const [id] = sim.choices;
+  sim.choose(id);
+  assert.equal(sim.levels[id], 1);
+  sim.step({ dir: 1, grab: null });
+  assert.ok(sim.t > t);
+});
+
+test('skis need a maxed board, and are then always on offer', () => {
+  const any = () => 0.5;
+  assert.ok(!offer({ board: 3 }, any).includes('skis'));
+  for (const r of [0, 0.3, 0.99]) assert.ok(offer({ board: 4 }, () => r).includes('skis'));
+  assert.ok(!offer({ board: 4, skis: 1 }, any).includes('skis'));
+  assert.deepEqual(offer(Object.fromEntries(UPGRADES.map((u) => [u.id, u.max])), any), []);
+});
+
+test('changing the pipe keeps the rider on the same part of the wall', () => {
+  const sim = new Sim({ ...DEFAULTS });
+  for (const part of [-1, 1]) {
+    sim.refresh();
+    sim.s = part * lipS(sim.c);
+    sim.resize(5, 6);
+    assert.ok(Math.abs(sim.s - part * lipS(sim.c)) < 1e-9);
+  }
+});
+
+test('upgrades leave the base settings alone and end with the run', () => {
+  const config = { ...DEFAULTS, xpFirst: 5, xpMore: 0 }, before = { ...config };
+  const { sim } = play({ config, pick: first });
+  assert.ok(sim.level > 10);
+  assert.deepEqual(config, before);
+  sim.reset(3);
+  assert.deepEqual([sim.level, sim.c.flatHalf, sim.c.runLength], [0, DEFAULTS.flatHalf, DEFAULTS.runLength]);
+});
+
+test('full runs with any picks finish cleanly, faster boards costing no riding time', () => {
+  for (let seed = 1; seed < 12; seed++) {
+    let n = seed;
+    const { sim } = play({ seed, error: 0.08, config: { xpMore: 4 }, pick: (choices) => choices[n++ % choices.length] });
+    assert.equal(sim.mode, 'done');
+    assert.ok(Number.isFinite(sim.score) && sim.t > 85 && sim.t < 105, `${sim.t}`);
+  }
+});
+
+test('spectators only fall in or get shot with the upgrades, once each', () => {
+  const plain = play({}).sim;
+  assert.equal(plain.hits + plain.shots + plain.down.size, 0);
+  const { sim, log } = play({ levels: { gun: 4, tumble: 4 } });
+  assert.ok(sim.hits > 10 && sim.shots > 50);
+  const shot = log.filter((e) => e.type === 'shot').map((e) => e.id);
+  assert.equal(new Set(shot).size, shot.length);
+});
+
+test('enough for two upgrades offers one after the other', () => {
+  const sim = new Sim({ ...DEFAULTS, xpFirst: 5, xpMore: 0 });
+  sim.xp = 12;
+  sim.levelUp();
+  sim.choose(sim.choices[0]);
+  assert.ok(sim.choices);
+  sim.choose(sim.choices[0]);
+  assert.deepEqual([sim.choices, sim.level, sim.xp], [null, 2, 2]);
+});

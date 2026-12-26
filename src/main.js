@@ -3,6 +3,8 @@ import { Sim, STEP } from './sim.js';
 import { Renderer } from './renderer.js';
 import { View } from './view.js';
 import { CUES } from './cues.js';
+import { byId } from './upgrades.js';
+import { ICONS } from './sprites.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 
@@ -46,6 +48,7 @@ function show(next) {
   screen = next;
   $('start').hidden = next !== 'demo';
   $('menu').hidden = next !== 'pause';
+  $('upgrade').hidden = next !== 'upgrade';
   $('results').hidden = next !== 'results';
   document.body.classList.toggle('idle', next !== 'play');
   input.enabled = next === 'play';
@@ -56,6 +59,7 @@ function show(next) {
 
 function ride() {
   audio.start();
+  growing = null;
   sim.reset(Math.floor(Math.random() * 1e9));
   view.reset();
   $('callout').replaceChildren();
@@ -63,6 +67,59 @@ function ride() {
   owed = 0;
   waiting = true;
   show('play');
+}
+
+// ---- Upgrades: the run stops at a landing until one is picked, and the player steers again
+let growing = null; // the pipe changing shape: { from, to, t }
+
+function icon(id) {
+  const art = document.createElement('canvas'), ink = art.getContext('2d');
+  art.width = art.height = 16;
+  for (const [x, y, w, h, color] of ICONS[id]) { ink.fillStyle = color; ink.fillRect(x, y, w, h); }
+  return art;
+}
+
+function offerUpgrades() {
+  $('cards').replaceChildren(...sim.choices.map((id) => {
+    const u = byId[id], next = (sim.levels[id] || 0) + 1;
+    const card = document.createElement('button'), text = document.createElement('div');
+    const name = document.createElement('strong'), level = document.createElement('em'), about = document.createElement('p');
+    level.textContent = u.max === 1 ? 'Special' : next === u.max ? 'Max' : next > 1 ? `Level ${next}` : 'New';
+    name.append(u.name, level);
+    about.textContent = u.text;
+    text.append(name, about);
+    card.append(icon(id), text);
+    card.classList.toggle('special', u.max === 1);
+    card.onclick = () => take(id);
+    return card;
+  }));
+  // A thumb still busy with the trick must not pick a card by accident.
+  $('cards').inert = true;
+  setTimeout(() => { $('cards').inert = false; }, 450);
+  show('upgrade');
+}
+
+function take(id) {
+  const { flatHalf, radius } = sim.c;
+  sim.choose(id);
+  const to = [sim.c.flatHalf, sim.c.radius];
+  growing = to[0] !== flatHalf || to[1] !== radius ? { from: [flatHalf, radius], to, t: 0 } : null;
+  if (growing) sim.resize(flatHalf, radius);
+  for (const e of sim.drainEvents()) { view.event(e, sim); audio.event(e); }
+  callout(byId[id].name, byId[id].max > 1 ? `Level ${sim.levels[id]}` : '', 'small');
+  if (sim.choices) return offerUpgrades();
+  owed = 0;
+  waiting = true;
+  show('play');
+}
+
+/** Widen or raise the pipe smoothly; finish at once if the player is already off. */
+function grow(dt) {
+  if (!growing) return;
+  growing.t = waiting ? Math.min(1, growing.t + dt / 0.6) : 1;
+  const k = growing.t * growing.t * (3 - 2 * growing.t), { from, to } = growing;
+  sim.resize(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k);
+  if (growing.t === 1) { sim.resize(...to); growing = null; }
 }
 
 function pause() { if (screen === 'play') show('pause'); }
@@ -75,6 +132,8 @@ function finish() {
     ['Best run', record ? 'New best!' : best.toLocaleString()],
     ['Best trick', sim.best ? `${sim.best.name}, ${sim.best.points.toLocaleString()}` : 'None yet'],
     ['Stars', sim.starsBanked.toLocaleString()],
+    ...(sim.hits + sim.shots ? [['Spectators', (sim.hits + sim.shots).toLocaleString()]] : []),
+    ['Upgrades', `${sim.level}${sim.levels.skis ? ', with skis' : ''}`],
     ['Highest air', `${sim.bestHeight.toFixed(1)} m`],
     ['Landed', `${sim.landed} of ${sim.landed + sim.bails}`],
   ];
@@ -98,6 +157,7 @@ $('sound').onclick = () => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (screen === 'upgrade' && /^Digit[123]$/.test(e.code) && !$('cards').inert) return $('cards').children[e.code[5] - 1]?.click();
   if (e.code === 'Escape' || e.code === 'KeyP') screen === 'pause' ? $('resume').click() : pause();
   if (e.code === 'KeyR' && screen !== 'demo') ride();
 });
@@ -131,6 +191,7 @@ const refreshers = TUNABLES.map(([key, label, min, max, step]) => {
   slider.oninput = () => {
     config[key] = Number(slider.value);
     store.set(TUNING, changes());
+    sim.refresh();
     refresh();
   };
   refresh();
@@ -139,6 +200,7 @@ const refreshers = TUNABLES.map(([key, label, min, max, step]) => {
 $('defaults').onclick = () => {
   for (const [key] of TUNABLES) config[key] = DEFAULTS[key];
   store.set(TUNING, {});
+  sim.refresh();
   refreshers.forEach((f) => f());
 };
 $('copy').onclick = async () => {
@@ -173,6 +235,7 @@ function callout(title, detail = '', kind = '') {
 const starCount = (n) => `${n} star${n === 1 ? '' : 's'}`;
 function announce(e) {
   if (e.type === 'land') callout(e.name, `+${e.points.toLocaleString()}${e.quality === 'sketchy' ? ' sketchy' : e.stale ? ' repeat' : ''}${e.stars ? `, ${starCount(e.stars)}` : ''}`);
+  if (e.type === 'hit') callout('Bonk!', `+${e.points.toLocaleString()}`, 'small');
   if (e.type === 'bail') callout('Bail!', sim.starsHeld ? `${starCount(sim.starsHeld)} lost` : 'Stop spinning before you land', 'bad');
   const buzz = e.type === 'bail' ? [60, 40, 90] : e.type === 'land' ? 25 : e.type === 'act' && e.quality === 'perfect' ? 15 : 0;
   if (buzz) try { navigator.vibrate?.(buzz); } catch { /* blocked */ }
@@ -180,7 +243,7 @@ function announce(e) {
 
 // Hints follow what the player is doing until they have landed a few tricks.
 function hint() {
-  if (waiting) return 'Touch anywhere and slide left or right to push off';
+  if (waiting) return sim.t ? 'Slide to carry on' : 'Touch anywhere and slide left or right to push off';
   if (sim.mode === 'air' && sim.starsHeld && !starred) return 'Land to keep your stars';
   if (lessons >= 3) return '';
   if (sim.mode === 'air') return sim.airTime - sim.airT < 0.5 ? 'Let go and land' : 'Slide to spin, tap to grab';
@@ -196,7 +259,9 @@ function hud(state) {
   if (Math.abs(sim.score - shownScore) < 5) shownScore = sim.score;
   set($('score'), Math.round(shownScore).toLocaleString());
   set($('flow'), sim.flow ? `×${sim.multiplier.toFixed(1)}` : '');
-  $('progress').firstChild.style.transform = `scaleX(${Math.min(1, sim.z / config.runLength)})`;
+  $('progress').firstChild.style.transform = `scaleX(${Math.min(1, sim.z / sim.c.runLength)})`;
+  $('xp').firstChild.style.transform = `scaleX(${Math.min(1, sim.xp / sim.cost)})`;
+  set($('xp').lastChild, `Level ${sim.level + 1}`);
   $('gauge').firstChild.style.transform = `scaleX(${Math.min(1, sim.energy / 2)})`;
   $('gauge').classList.toggle('ready', sim.energy >= 1);
   const snow = sim.snowAt();
@@ -240,6 +305,7 @@ function frame(now) {
   last = now;
   renderer.pace(dt);
   renderer.cam.lift = screen === 'demo' ? Math.min(0.35, $('start').offsetHeight / innerHeight / 2) : 0;
+  if (screen === 'play') grow(dt);
   if (screen === 'play' || screen === 'demo') {
     const demo = screen === 'demo';
     const state = input.read(sim), { dir } = state;
@@ -261,11 +327,13 @@ function frame(now) {
     lastDir = state.dir = dir;
     view.update(sim, dt, renderer.cam);
     if (demo) {
+      if (sim.choices) sim.choose(sim.choices[0]);
       if (sim.mode === 'done') { sim.reset(); view.reset(); }
     } else {
       audio.update(sim);
       hud(state);
       if (sim.mode === 'done') finish();
+      else if (sim.choices) offerUpgrades();
     }
   }
   renderer.draw(view.scene(sim));
@@ -275,7 +343,10 @@ function frame(now) {
 show('demo');
 if (renderer) {
   // Start the demo mid-run, already in the air.
-  for (let i = 0; i < 40 / STEP && !(sim.mode === 'air' && sim.landed > 2 && sim.airT > 0.5); i++) sim.step(autopilot());
+  for (let i = 0; i < 40 / STEP && !(sim.mode === 'air' && sim.landed > 2 && sim.airT > 0.5); i++) {
+    sim.step(autopilot());
+    if (sim.choices) sim.choose(sim.choices[0]);
+  }
   sim.drainEvents();
   requestAnimationFrame(frame);
 }

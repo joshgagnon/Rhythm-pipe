@@ -57,12 +57,12 @@ function bar(r, cue, cx, cy, { k = 1, alpha = 1, band, marker }) {
 }
 
 /** Where the bar sits for a rider at [x, y]. */
-export const meterSpot = ([x, y]) => [x * 0.55, y - 2];
+export const meterSpot = ([x, y], follow) => [x * follow, y - 2];
 
 const styles = {
-  meter(r, cue, c, place) {
+  meter(r, cue, c, place, spot) {
     const now = isNow(cue);
-    bar(r, cue, ...meterSpot(place), { band: now ? NOW : base(cue), marker: now ? NOW : PALE });
+    bar(r, cue, ...spot, { band: now ? NOW : base(cue), marker: now ? NOW : PALE });
   },
 
   /** A bold ring closing on a fixed one. Act when they touch. */
@@ -114,14 +114,14 @@ export function drawGround(style, r, cue, c) {
   strip(start, end, now ? NOW : base(cue));
 }
 
-export function drawCue(style, r, cue, c, place) {
+export function drawCue(style, r, cue, c, place, spot) {
   if (!cue) return;
-  styles[style](r, cue, c, place);
+  styles[style](r, cue, c, place, spot);
   // The word covers the wider good zone: the perfect one can be too brief to read.
   if (cue.t > cue.w.good || cue.t < -cue.w.good) return;
   const uv = LABELS[cue.jump ? 'letgo' : 'switch'], k = PX * 0.8;
   // Below the bar, where the verdict will land: clear of the rider and the score.
-  r.billboard(place[0] * 0.55, place[1] - 3, 0.7, uv[2] * k, uv[3] * k, uv);
+  r.billboard(spot[0], spot[1] - 1, 0.7, uv[2] * k, uv[3] * k, uv);
 }
 
 // How each verdict looks: size of the bar, how long it stays, marker colour.

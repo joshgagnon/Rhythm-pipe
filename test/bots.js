@@ -6,9 +6,11 @@ function rng(seed) {
   return () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
 }
 
-export function play({ error = 0, spin = true, config = {}, seed = 7, each } = {}) {
-  const sim = new Sim({ ...DEFAULTS, ...config });
+export function play({ error = 0, spin = true, config = {}, seed = 7, each, pick, levels } = {}) {
+  // No upgrades unless there is someone to pick them: pick(choices, sim) returns one.
+  const sim = new Sim({ ...DEFAULTS, ...(pick ? {} : { xpFirst: Infinity }), ...config });
   sim.reset(seed);
+  if (levels) { sim.levels = { ...levels }; sim.refresh(); }
   const rand = rng(seed);
   const log = [];
   let dir = 1, offset = 0, mode = '', acted = false, apex = sim.apexT;
@@ -35,6 +37,7 @@ export function play({ error = 0, spin = true, config = {}, seed = 7, each } = {
       const left = sim.airTime - sim.airT;
       dir = spin && left > 0.42 ? -sim.side : 0;
     }
+    while (sim.choices) sim.choose(pick(sim.choices, sim));
     mode = sim.mode;
     const events = sim.drainEvents();
     each?.(sim, events);

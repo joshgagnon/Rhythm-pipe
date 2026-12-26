@@ -104,6 +104,15 @@ export class Audio {
         else if (e.quality === 'good') this.tone(hz(12), { length: 0.12, gain: 0.08 });
         else this.tone(hz(-5), { to: hz(-10), length: 0.16, gain: 0.08 });
         break;
+      case 'levelup': chord([12, 16, 19, 24, 28], 0.06, { length: 0.3, gain: 0.09 }); break;
+      case 'upgrade': chord([19, 24, 31], 0.07, { type: 'triangle', length: 0.4, gain: 0.18 }); break;
+      case 'shot': this.tone(1500, { to: 260, length: 0.09, gain: 0.05 }); break;
+      case 'tumble': this.tone(900, { type: 'triangle', to: 260, length: 0.5, gain: 0.07 }); break;
+      case 'hit':
+        this.tone(190, { to: 60, length: 0.16, gain: 0.2 });
+        this.tone(420, { type: 'triangle', to: 1100, length: 0.3, gain: 0.12 });
+        this.crowd(0.35, 0.7, 700, 0.7);
+        break;
       case 'star':
         if (e.big) chord([24, 28, 31, 36], 0.05, { length: 0.3, gain: 0.1 });
         else this.tone(hz(SCALE[Math.min(10, e.index)] + 12), { length: 0.15, gain: 0.1 });

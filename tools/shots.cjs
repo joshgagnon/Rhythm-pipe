@@ -20,7 +20,7 @@ const dir = process.argv[2] || 'export';
   await shot('1-title');
   if (await page.locator('#play').isHidden()) throw new Error(`Renderer failed: ${await page.evaluate(() => import('./src/renderer.js').then((m) => { new m.Renderer(document.createElement('canvas')); }).catch((e) => e.message))}`);
   await page.tap('#play');
-  await page.evaluate(() => { game.sim.c.runLength = 340; });
+  await page.evaluate(() => { game.sim.finish = 340; game.sim.refresh(); });
   await page.waitForTimeout(300);
   await shot('1b-ready');
   await page.evaluate(() => {
@@ -43,6 +43,12 @@ const dir = process.argv[2] || 'export';
     window.bot = setInterval(() => {
       const { sim } = window.game;
       if (window.frozen) return;
+      if (sim.choices) { // pick the first card, then steer again
+        if (window.hold || document.getElementById('cards').inert) return;
+        document.querySelector('#cards button').click();
+        held = 0;
+        return steer(-sim.side);
+      }
       if (sim.mode === 'air') return steer(sim.airTime - sim.airT > 0.42 ? -sim.side : 0);
       const n = sim.predict();
       if (n && n.t - sim.c.lead < 0.01) steer(n.lip ? 0 : -Math.sign(sim.v));
