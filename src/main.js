@@ -3,7 +3,7 @@ import { Sim, STEP } from './sim.js';
 import { Renderer } from './renderer.js';
 import { View } from './view.js';
 import { CUES } from './cues.js';
-import { byId, nameIn } from './upgrades.js';
+import { UPGRADES, byId, nameIn } from './upgrades.js';
 import { WORLDS } from './worlds.js';
 import { LOOKS } from './looks.js';
 import { ICONS } from './sprites.js';
@@ -76,10 +76,15 @@ function show(next) {
 }
 
 let runs = 0;
+// Upgrades set by hand in the pause menu: id -> level. Kept for new runs until cleared.
+const kit = {};
+let testing = false; // this run has used them, so its score is not a best
+const useKit = () => { for (const [id, n] of Object.entries(kit)) sim.setLevel(id, n); testing = Object.keys(kit).length > 0; };
 function ride() {
   audio.start();
   runs++;
   sim.reset(Math.floor(Math.random() * 1e9), start);
+  useKit();
   shownScore = 0;
   dropIn();
 }
@@ -170,17 +175,52 @@ function grow(dt) {
   if (growing.t === 1) { sim.resize(...to); growing = null; }
 }
 
+/** Set any upgrade to any level, for testing. */
+const kitRows = playtest ? [] : UPGRADES.map(({ id, max }) => {
+  const row = document.createElement('li'), name = document.createElement('span'), count = document.createElement('b');
+  const step = (by, sign, word) => {
+    const b = document.createElement('button');
+    b.textContent = sign;
+    b.setAttribute('aria-label', `${word} ${byId[id].name || id}`);
+    b.onclick = () => {
+      kit[id] = Math.max(0, Math.min(max || 20, (sim.levels[id] || 0) + by));
+      testing = true;
+      growing = null;
+      sim.setLevel(id, kit[id]);
+      showRun();
+    };
+    return b;
+  };
+  const less = step(-1, '−', 'Less'), more = step(1, '+', 'More');
+  row.append(icon(id), name, less, count, more);
+  $('kit').append(row);
+  return () => {
+    const n = sim.levels[id] || 0;
+    row.firstChild.replaceWith(icon(id));
+    name.textContent = nameIn(sim.world, id);
+    count.textContent = n;
+    less.disabled = !n;
+    more.disabled = n >= (max || 20);
+  };
+});
+$('kitBox').hidden = Boolean(playtest);
+$('kitClear').onclick = () => {
+  for (const id of Object.keys(sim.levels)) { sim.setLevel(id, 0); delete kit[id]; }
+  for (const id of Object.keys(kit)) delete kit[id];
+  showRun();
+};
+
 function pause() { if (screen === 'play') show('pause'); }
 
 function finish() {
-  const record = sim.score > best;
+  const record = sim.score > best && !testing;
   if (record) store.set(bestKey(), (best = sim.score));
   const next = WORLDS[(start + sim.stage + 1) % WORLDS.length];
   $('done').textContent = `${sim.world.name} complete`;
   $('next').textContent = `Next: ${next.title}`;
   setTimeout(() => { if (screen === 'results') renderer.load(LOOKS[next.id]); }, 500); // ready before it is needed
   $('total').textContent = sim.score.toLocaleString();
-  showStats($('stats'), [['Best run', record ? 'New best!' : best.toLocaleString()], ...runStats(),
+  showStats($('stats'), [['Best run', testing ? 'Test run, not kept' : record ? 'New best!' : best.toLocaleString()], ...runStats(),
     ['Upgrades', `${sim.level}${sim.levels.special ? `, with ${sim.world.special}` : ''}`]]);
   show('results');
 }
@@ -205,7 +245,7 @@ function showStats(list, rows) {
 
 /** The pause menu doubles as a look at how the run is going. */
 function showRun() {
-  const picked = Object.entries(sim.levels), left = sim.c.saves - sim.saved;
+  const picked = Object.entries(sim.levels), left = sim.savesLeft;
   $('build').replaceChildren(...picked.map(([id, n]) => {
     const item = document.createElement('li'), name = document.createElement('span'), times = document.createElement('b');
     name.textContent = nameIn(sim.world, id);
@@ -214,6 +254,7 @@ function showRun() {
     return item;
   }));
   $('noBuild').hidden = picked.length > 0;
+  kitRows.forEach((refresh) => refresh());
   showStats($('runStats'), [
     ['Level', `${sim.stage + 1}, ${sim.world.name}`],
     ['Score', sim.score.toLocaleString()],

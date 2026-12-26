@@ -150,7 +150,11 @@ export class Sim {
   }
 
   get multiplier() {
-    return 1 + Math.min(this.flow, 20) * 0.1 + (this.c.saves - this.saved) * this.c.dareBonus;
+    return 1 + Math.min(this.flow, 20) * 0.1 + this.savesLeft * this.c.dareBonus;
+  }
+
+  get savesLeft() {
+    return Math.max(0, this.c.saves - this.saved);
   }
 
   /** Energy as a share of what it takes to reach the lip. 1 or more means airtime. */
@@ -519,9 +523,17 @@ export class Sim {
 
   choose(id) {
     if (!this.choices?.includes(id)) return;
-    const { flatHalf, radius, forwardSpeed } = this.c;
     this.choices = null;
-    this.levels[id] = (this.levels[id] || 0) + 1;
+    this.setLevel(id, (this.levels[id] || 0) + 1);
+    this.emit('upgrade', { id, level: this.levels[id] });
+    this.levelUp();
+  }
+
+  /** Change one upgrade's level, wherever the ride has got to. */
+  setLevel(id, n) {
+    const { flatHalf, radius, forwardSpeed } = this.c;
+    if (n > 0) this.levels[id] = n;
+    else delete this.levels[id];
     this.refresh();
     // A faster ride moves the finish on, so it never costs riding time.
     this.finish = this.z + (this.finish - this.z) * (this.c.forwardSpeed / forwardSpeed);
@@ -529,8 +541,6 @@ export class Sim {
     const to = { flatHalf: this.c.flatHalf, radius: this.c.radius };
     Object.assign(this.c, { flatHalf, radius });
     this.resize(to.flatHalf, to.radius);
-    this.emit('upgrade', { id, level: this.levels[id] });
-    this.levelUp();
   }
 
   /** Change the pipe's shape, keeping everyone at the same spot on the wall. */

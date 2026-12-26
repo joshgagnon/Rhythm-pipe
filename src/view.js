@@ -10,6 +10,13 @@ const PX = 1 / 21; // metres per sprite pixel
 const DEG = Math.PI / 180;
 const YELLOW = [1, 0.82, 0.2], ORANGE = [1, 0.35, 0.2], WHITE = [1, 1, 1];
 const hexRgb = (h) => hex(h).map((v) => v / 255);
+// How fast the ride looks, from its upgrades: 0 plain, 4 and up ablaze.
+const heatOf = ({ levels }) => Math.min(6, (levels.board || 0) + (levels.steep || 0) * 0.5 + (levels.special ? 1.5 : 0));
+const FLAMES = [
+  [[1, 0.95, 0.65], [1, 1, 1]], [[1, 0.82, 0.2], [1, 0.95, 0.65]], [[1, 0.6, 0.15], [1, 0.82, 0.2]],
+  [[1, 0.35, 0.15], [1, 0.6, 0.15], [1, 0.82, 0.2]], [[0.25, 0.75, 1], [0.7, 0.97, 1], [1, 1, 1]],
+];
+const flames = (heat) => FLAMES[Math.min(4, Math.floor(heat))];
 const lookOf = (sim) => LOOKS[sim.world.id];
 const mod = (a, n) => ((a % n) + n) % n;
 const near = (from, to) => from + mod(to - from + 180, 360) - 180;
@@ -39,6 +46,8 @@ export class View {
     this.shake = 0;
     this.rush = 0;
     this.zoom = 0; // 0 to 1, pulled back to show the stars
+    this.ghosts = []; // where the rider just was, seen at high speed
+    this.sparksDue = 0;
     this.thrown = []; // spectators in flight, shot or ridden into
     this.bullets = [];
     this.aim = 0; // where the blaster points, radians
@@ -70,6 +79,14 @@ export class View {
       this.burst(sim, 16, 4);
       this.sparkle(x, y + 1, e.z, 12, 5);
       if (!this.calm) this.shake = Math.max(this.shake, 0.2);
+    }
+    if (e.type === 'upgrade' && (e.id === 'board' || e.id === 'special')) {
+      // The ride catches fire, a hotter colour each time.
+      const { x, y } = this.foot(sim), heat = heatOf(sim), colors = flames(heat);
+      for (let i = 0; i < 26 + heat * 10; i++) {
+        const a = Math.random() * Math.PI * 2, v = 3 + Math.random() * (4 + heat);
+        this.particles.push({ x, y, z: sim.z + 0.2, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 3, vz: Math.random() * 3, drag: 2, life: 0.5 + Math.random() * 0.5, size: 0.16 + Math.random() * 0.14, color: colors[i % colors.length], shrink: 0.4 });
+      }
     }
     if (e.type === 'boost' || e.type === 'saved') {
       const [x, y] = this.place(sim);
@@ -203,6 +220,7 @@ export class View {
     } else this.cut = true;
     while (this.trail.length && sim.z - this.trail[0].z > 12) this.trail.shift();
 
+    this.blaze(sim, dt, moving);
     for (const p of this.particles) {
       p.life -= dt; p.vy -= 12 * dt;
       if (p.drag) { const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= k; p.vz *= k; }
@@ -222,7 +240,7 @@ export class View {
     }
     this.thrown = this.thrown.filter((f) => f.t < 0.9);
     this.kick *= Math.exp(-dt * 14);
-    this.particles = this.particles.filter((p) => p.life > 0).slice(-300);
+    this.particles = this.particles.filter((p) => p.life > 0).slice(-400);
 
     this.cue = this.findCue(sim);
     if (this.verdict && ((this.verdict.age += dt) > verdictTime(this.verdict.quality) || (this.cue && this.verdict.age > 0.4))) this.verdict = null;
@@ -253,6 +271,45 @@ export class View {
     const depth = away * c - y * s, up = ((y * c + away * s) / depth) * (this.cam.wide / wide);
     const y1 = (away * (up * c - s)) / (c + up * s), k = ((away * c - y1 * s) / depth) * (this.cam.wide / wide);
     return [this.cam.x + x * k, this.cam.y + y1, k];
+  }
+
+  /** The bottom of the board, or whatever is being ridden. */
+  foot(sim) {
+    const f = this.figure(sim), down = (FOOT_Y - CELL / 2) * PX;
+    return { ...f, x: f.x + Math.sin(f.roll) * down, y: f.y - Math.cos(f.roll) * down };
+  }
+
+  /** Flames streaming off a fast ride, and the ghosts it leaves. */
+  blaze(sim, dt, moving) {
+    const heat = heatOf(sim), air = sim.mode === 'air', speed = air ? 9 : Math.abs(sim.v);
+    const f = this.foot(sim);
+    this.ghosts.push({ x: f.x, y: f.y, t: sim.t });
+    while (this.ghosts.length && sim.t - this.ghosts[0].t > 0.2) this.ghosts.shift();
+    if (!heat || !moving || speed < 5 || sim.mode === 'bail' || sim.mode === 'done') return;
+    const back = this.ghosts[0], gone = Math.max(0.05, sim.t - back.t), colors = flames(heat);
+    const [vx, vy] = [(back.x - f.x) / gone, (back.y - f.y) / gone]; // back the way it came
+    this.sparksDue += dt * heat * (this.calm ? 6 : 34) * Math.min(1, speed / 14);
+    for (; this.sparksDue >= 1; this.sparksDue--) {
+      const k = Math.random(), wide = (Math.random() - 0.5) * (1.5 + heat * 0.4);
+      this.particles.push({
+        x: f.x + vx * dt * k + (Math.random() - 0.5) * 0.7, y: f.y + vy * dt * k + 0.1, z: sim.z + Math.random() * 0.5,
+        vx: vx * 0.25 + wide, vy: vy * 0.25 + wide * 0.6 + 3.5, vz: sim.c.forwardSpeed * 0.75, drag: 1.5,
+        life: 0.22 + Math.random() * (0.18 + heat * 0.05), size: 0.13 + Math.random() * (0.1 + heat * 0.035), color: colors[Math.floor(Math.random() * colors.length)], shrink: 0.3,
+      });
+    }
+  }
+
+  /** Lines of rushing air round the edges of the view. */
+  streaks(r, sim) {
+    const heat = heatOf(sim), { c } = sim;
+    if (heat < 1 || this.calm || sim.mode === 'bail' || sim.mode === 'done') return;
+    const [cr, cg, cb] = flames(heat)[0], span = 60, reach = c.flatHalf + c.radius;
+    for (let i = 0; i < heat * 9; i++) {
+      const a = hash(i * 1.7), b = hash(i * 4.3), z = 8 - mod(b * span - sim.z * (1.6 + a * 0.8), span), side = i % 2 ? 1 : -1;
+      const x = this.cam.x + side * (2.6 + a * reach), y = Math.max(c.radius * 0.3, this.cam.y - 1.5) + (b * 7 - 1.5), long = 2 + heat * 0.7, w = 0.045 + a * 0.035;
+      const seen = Math.min(1, (z + span - 8) / 25) * Math.min(1, Math.max(0, (6 - z) / 5)) * Math.min(0.85, 0.3 + heat * 0.13);
+      if (seen > 0.02) r.quad([[x - w, y + w, z], [x + w, y + w, z], [x - w, y - w, z - long], [x + w, y - w, z - long]], null, [cr, cg, cb, seen]);
+    }
   }
 
   /** What the player should do next, gone as soon as they have done it. */
@@ -297,7 +354,10 @@ export class View {
   }
 
   ground(r, sim) {
-    const w = 0.11, { trail } = lookOf(sim), lip = lipS(sim.c);
+    const heat = heatOf(sim), w = 0.11 * (1 + heat * 0.3), lip = lipS(sim.c);
+    const [hot] = flames(heat), k = Math.min(0.85, heat * 0.22); // the track glows as the ride gets faster
+    const trail = lookOf(sim).trail.map((v, i) => (i < 3 ? v + (hot[i] - v) * k : v));
+    this.streaks(r, sim);
     for (let i = 1; i < this.trail.length; i++) {
       const a = this.trail[i - 1], b = this.trail[i];
       if (!b.cut) this.patch(r, sim.c, [a.s - w, a.s + w], [b.s - w, b.s + w], sim.z - a.z, sim.z - b.z, trail);
@@ -452,10 +512,21 @@ export class View {
 
   rider(r, sim) {
     const { x, y, roll, pose, col, special } = this.figure(sim);
-    r.billboard(x, y, 0.4, CELL * PX, CELL * PX, [col * CELL, (POSES.indexOf(pose) + (special ? POSES.length : 0)) * CELL, CELL, CELL], WHITE.concat(1), roll);
+    const cell = [col * CELL, (POSES.indexOf(pose) + (special ? POSES.length : 0)) * CELL, CELL, CELL];
+    // From the third pick on, the rider is too fast for the eye.
+    const heat = heatOf(sim), now = this.ghosts.at(-1);
+    if (heat >= 3 && now && !this.calm && sim.mode !== 'bail') for (const [age, seen] of [[0.045, 0.4], [0.09, 0.25], [0.135, 0.13]].slice(0, Math.floor(heat) - 1)) {
+      const g = this.ghosts.find((p) => p.t >= now.t - age);
+      const [cr, cg, cb] = flames(heat)[0];
+      if (g && g !== now) r.billboard(x + g.x - now.x, y + g.y - now.y, 0.36 - age, CELL * PX, CELL * PX, cell, [cr, cg, cb, seen], roll);
+    }
+    r.billboard(x, y, 0.4, CELL * PX, CELL * PX, cell, WHITE.concat(1), roll);
   }
 
   sparks(r, sim) {
-    for (const p of this.particles) r.billboard(p.x, p.y, sim.z - p.z + 0.4, p.size, p.size, null, [...p.color, 1]);
+    for (const p of this.particles) {
+      const size = p.shrink ? p.size * Math.min(1, p.life / p.shrink + 0.15) : p.size;
+      r.billboard(p.x, p.y, sim.z - p.z + 0.4, size, size, null, [...p.color, 1]);
+    }
   }
 }

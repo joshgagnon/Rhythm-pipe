@@ -483,3 +483,29 @@ test('the screen comes to rest while an upgrade is chosen', () => {
   assert.equal(cam.shake, 0);
   assert.ok(Math.hypot(cam.x - x, cam.y - y, cam.wide - wide) < 1e-4);
 });
+
+test('any upgrade can be set to any level mid-run, and taken away again', () => {
+  const sim = new Sim({ ...DEFAULTS }), plain = { ...sim.c };
+  sim.s = lipS(sim.c);
+  sim.setLevel('tall', 5);
+  sim.setLevel('save', 2);
+  assert.ok(Math.abs(sim.s - lipS(sim.c)) < 1e-9 && sim.c.radius > plain.radius);
+  sim.saved = 2;
+  sim.setLevel('save', 1);
+  assert.equal(sim.multiplier, 1, 'never below what was earned');
+  sim.setLevel('tall', 0);
+  sim.setLevel('save', 0);
+  assert.deepEqual([sim.levels, sim.c], [{}, plain]);
+});
+
+test('each faster ride throws off more flames, and none without', () => {
+  const sparks = (levels) => {
+    const sim = new Sim({ ...DEFAULTS }), view = new View(false, 'meter'), cam = { x: 0, y: 4 };
+    sim.levels = levels; sim.refresh(); sim.v = 14;
+    for (let i = 0; i < 40; i++) { sim.step({ dir: 1, grab: null }); view.update(sim, STEP, cam); }
+    return view.particles.filter((p) => p.shrink).length;
+  };
+  const counts = [0, 1, 2, 4].map((n) => sparks(n ? { board: n } : {}));
+  assert.equal(counts[0], 0);
+  assert.ok(counts[1] > 0 && counts[2] > counts[1] && counts[3] > counts[2], `${counts}`);
+});

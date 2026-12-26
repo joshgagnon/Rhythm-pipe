@@ -81,6 +81,14 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 .panel .row button { padding-inline: 8px; }
 h3 { margin: 6px 0 -6px; font-size: 28px; line-height: 1; font-weight: 400; }
 #build { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; }
+#kit { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+#kit li { display: grid; grid-template-columns: 32px 1fr 48px 24px 48px; align-items: center; gap: 8px; line-height: 1; }
+#kit canvas { position: static; width: 32px; height: 32px; image-rendering: pixelated; }
+#kit button { padding: 0; min-height: 44px; font-size: 28px; line-height: 1; }
+#kit button:disabled { opacity: .35; box-shadow: none; }
+#kit b { font-weight: 400; text-align: center; }
+#kitBox p { margin: 12px 0; }
+#kitClear { width: 100%; margin-bottom: 6px; }
 #build:empty { display: none; }
 #build li { display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 8px; font-size: 20px; line-height: 1; min-height: 34px; }
 #build canvas { position: static; width: 32px; height: 32px; image-rendering: pixelated; }
