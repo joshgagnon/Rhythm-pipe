@@ -1,6 +1,7 @@
 // Timing cues: different ways to show the same moment. Each draws from
-//   cue = { t, jump, dir, s, from }
+//   cue = { t, w, jump, dir, s, from }
 // t: seconds until the moment, negative once it has passed.
+// w: seconds either side that count, from sim.windows(). The snow sets them.
 // jump: let go now; otherwise switch to steering in `dir`.
 // s, from: where on the wall the moment falls, and where its perfect window opens.
 import { surfaceAt, slopeAt } from './sim.js';
@@ -21,7 +22,7 @@ export const CUES = [
 ];
 
 const base = (cue) => (cue.jump ? JUMP : SWITCH);
-const isNow = (cue, c) => cue.t <= (cue.jump ? c.popPerfect : c.pumpPerfect) && cue.t >= -(cue.jump ? c.popLate : c.pumpPerfect);
+const isNow = (cue) => Math.abs(cue.t) <= cue.w.perfect;
 
 function circle(r, x, y, z, radius, thick, color) {
   const n = 36, w = ((2 * Math.PI * (radius + thick / 2)) / n) * 1.08;
@@ -31,25 +32,24 @@ function circle(r, x, y, z, radius, thick, color) {
   }
 }
 
-const LEAD = 0.6, TAIL = 0.26; // seconds shown before and after the moment
+const LEAD = 0.5, TAIL = 0.2; // seconds shown before and after the moment
 
 /**
  * A bar with a marker running along it; the wide band is good, the bright one perfect.
  * look: { k: size, alpha, band: colour of the perfect band, marker: colour }
  */
-function bar(r, cue, c, cx, cy, { k = 1, alpha = 1, band, marker }) {
-  const good = cue.jump ? c.popGood : c.pumpGood, perfect = cue.jump ? c.popPerfect : c.pumpPerfect;
-  const goodLate = cue.jump ? c.popLate : good, late = cue.jump ? c.popLate : perfect;
+function bar(r, cue, cx, cy, { k = 1, alpha = 1, band, marker }) {
+  const { perfect, good, goodLate } = cue.w;
   const wide = 4.2 * k, per = wide / (LEAD + TAIL), left = cx - wide / 2, at = (t) => left + (LEAD - t) * per;
   const fade = (color) => [color[0], color[1], color[2], alpha];
   const span = (t0, t1, z, color) => r.billboard((at(t0) + at(t1)) / 2, cy, z, at(t1) - at(t0), 0.5 * k, null, fade(color));
   r.billboard(cx, cy, 0.6, wide + 0.16, 0.5 * k + 0.16, null, fade(INK));
   span(LEAD, -TAIL, 0.61, PALE);
   span(good, -goodLate, 0.62, cue.jump ? [1, 0.7, 0.58] : [0.76, 0.7, 0.97]);
-  span(perfect, -late, 0.63, band);
+  span(perfect, -perfect, 0.63, band);
   const m = at(Math.max(-TAIL, Math.min(LEAD, cue.t)));
-  r.billboard(m, cy, 0.64, 0.3 * k, 1.06 * k, null, fade(INK));
-  r.billboard(m, cy, 0.65, 0.3 * k - 0.14, 1.06 * k - 0.14, null, fade(marker));
+  r.billboard(m, cy, 0.64, 0.24 * k, 1.1 * k, null, fade(INK));
+  r.billboard(m, cy, 0.65, 0.24 * k - 0.13, 1.1 * k - 0.13, null, fade(marker));
 }
 
 /** Where the bar sits for a rider at [x, y]. */
@@ -57,13 +57,13 @@ export const meterSpot = ([x, y]) => [x * 0.55, y - 2];
 
 const styles = {
   meter(r, cue, c, place) {
-    const now = isNow(cue, c);
-    bar(r, cue, c, ...meterSpot(place), { band: now ? NOW : base(cue), marker: now ? NOW : PALE });
+    const now = isNow(cue);
+    bar(r, cue, ...meterSpot(place), { band: now ? NOW : base(cue), marker: now ? NOW : PALE });
   },
 
   /** A bold ring closing on a fixed one. Act when they touch. */
   rings(r, cue, c, [x, y]) {
-    const now = isNow(cue, c), radius = 1.35, t = Math.max(0, cue.t);
+    const now = isNow(cue), radius = 1.35, t = Math.max(0, cue.t);
     circle(r, x, y, 0.6, radius, 0.3, INK);
     circle(r, x, y, 0.61, radius, 0.18, now ? NOW : PALE);
     if (now) return;
@@ -76,7 +76,7 @@ const styles = {
 
   /** A big arrow that fills: up to jump, sideways to switch. */
   arrow(r, cue, c, [x, y]) {
-    const now = isNow(cue, c), fill = now ? 1 : Math.max(0, 1 - cue.t / 0.6), k = now ? 0.3 : 0.25;
+    const now = isNow(cue), fill = now ? 1 : Math.max(0, 1 - cue.t / 0.6), k = now ? 0.3 : 0.25;
     const cx = x * 0.8, cy = y + 2.7;
     // Nine steps along the arrow: a five-step head on a four-step shaft.
     const half = (i) => (i < 4 ? 1.1 : 4.6 - (i - 4));
@@ -93,7 +93,7 @@ const styles = {
 /** The painted band, on the snow so it is drawn under the rider. */
 export function drawGround(style, r, cue, c) {
   if (style !== 'line' || !cue) return;
-  const now = isNow(cue, c), sign = Math.sign(cue.s) || 1;
+  const now = isNow(cue), sign = Math.sign(cue.s) || 1;
   const end = Math.abs(cue.s), start = Math.min(Math.abs(cue.from), end - 0.7);
   const strip = (s0, s1, color) => {
     const edge = (s) => {
@@ -113,9 +113,11 @@ export function drawGround(style, r, cue, c) {
 export function drawCue(style, r, cue, c, place) {
   if (!cue) return;
   styles[style](r, cue, c, place);
-  if (!isNow(cue, c)) return;
+  // The word covers the wider good zone: the perfect one can be too brief to read.
+  if (cue.t > cue.w.good || cue.t < -cue.w.goodLate) return;
   const uv = LABELS[cue.jump ? 'letgo' : 'switch'], k = PX * 0.8;
-  r.billboard(place[0] * 0.55, place[1] + (style === 'arrow' ? -2 : 2.1), 0.7, uv[2] * k, uv[3] * k, uv);
+  // Below the bar, where the verdict will land: clear of the rider and the score.
+  r.billboard(place[0] * 0.55, place[1] - 3, 0.7, uv[2] * k, uv[3] * k, uv);
 }
 
 // How each verdict looks: size of the bar, how long it stays, marker colour.
@@ -129,8 +131,8 @@ const VERDICTS = {
 
 export const verdictTime = (quality) => VERDICTS[quality].time;
 
-/** The cue stopped where the player acted. verdict: { t, jump, quality, age }, at x, y. */
-export function drawVerdict(style, r, verdict, c, x, y, calm) {
+/** The cue stopped where the player acted. verdict: { t, w, jump, quality, age }, at x, y. */
+export function drawVerdict(style, r, verdict, x, y, calm) {
   const { quality, age } = verdict, v = VERDICTS[quality], perfect = quality === 'perfect';
   // Snap past full size, then settle. Perfect overshoots the most.
   const grow = calm ? 1 : Math.min(1, age / 0.07), settle = calm ? 0 : Math.max(0, 1 - Math.max(0, age - 0.07) / 0.14);
@@ -147,7 +149,7 @@ export function drawVerdict(style, r, verdict, c, x, y, calm) {
       r.billboard(px, py, 0.51, long, 0.18, null, [NOW[0], NOW[1], NOW[2], alpha], roll);
     }
   }
-  if (style === 'meter') bar(r, verdict, c, x, y, { k, alpha, band: perfect ? NOW : base(verdict), marker: v.marker });
+  if (style === 'meter') bar(r, verdict, x, y, { k, alpha, band: perfect ? NOW : base(verdict), marker: v.marker });
   const uv = LABELS[quality], size = PX * (perfect ? 0.8 : 0.72) * k;
   // Below the bar, so it never hides the rider.
   r.billboard(x, y - 0.55 * k - uv[3] * size * 0.5 - 0.12, 0.7, uv[2] * size, uv[3] * size, uv, [1, 1, 1, alpha]);

@@ -3,6 +3,8 @@
 //
 // `s` is distance along the pipe's cross-section from the centre line:
 // negative is the left wall, positive the right. `v` is speed along it.
+import { SNOW } from './config.js';
+
 export const STEP = 1 / 120;
 export const GRABS = ['indy', 'melon', 'method'];
 const GRAB_NAMES = { indy: 'Indy', melon: 'Melon', method: 'Method' };
@@ -22,9 +24,25 @@ export function surfaceAt(c, s) {
   return [s < 0 ? -x : x, c.radius * (1 - Math.cos(a))];
 }
 
-/** Grade a gap in seconds. The slack keeps rounding from splitting two readings of one moment. */
-function grade(off, perfect, good) {
-  return off <= perfect + 1e-6 ? 'perfect' : off <= good + 1e-6 ? 'good' : 'early';
+/** Grade a gap in seconds, positive when early. The slack absorbs rounding. */
+function grade(off, w) {
+  if (Math.abs(off) <= w.perfect + 1e-6) return 'perfect';
+  if (off <= w.good + 1e-6 && off >= -w.goodLate - 1e-6) return 'good';
+  return off > 0 ? 'early' : 'late';
+}
+
+/** The run's snow, as [{ from, snow }]. Easy to begin with, harder snow more likely later. */
+function laySnow(length, seed) {
+  let n = (seed % 2147483646) + 1;
+  const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647;
+  rnd();
+  const sections = [{ from: -1e9, snow: SNOW.groomed }];
+  for (let z = 95; z < length + 300; z += 60 + rnd() * 45) {
+    const hard = 0.35 + 0.4 * Math.min(1, z / length), last = sections.at(-1).snow;
+    const options = (rnd() < hard ? [SNOW.choppy, SNOW.ice] : [SNOW.powder, SNOW.groomed]).filter((x) => x !== last);
+    sections.push({ from: z, snow: options[Math.floor(rnd() * options.length)] });
+  }
+  return sections;
 }
 
 export class Sim {
@@ -33,8 +51,10 @@ export class Sim {
     this.reset();
   }
 
-  reset() {
+  reset(seed = 1) {
     Object.assign(this, {
+      sections: laySnow(this.c.runLength, seed),
+      stars: [], starsHeld: 0, starPoints: 0, starsBanked: 0,
       mode: 'ride', // ride | stall | air | bail | done
       t: 0, s: 0, v: 0, z: 0,
       dir: 0, grab: null,
@@ -46,6 +66,7 @@ export class Sim {
       spin: 0, spinV: 0, grabs: {},
       score: 0, flow: 0, lastTrick: '', best: null, bestHeight: 0,
       landed: 0, bails: 0,
+      snow: null,
       events: [],
     });
     // Runs start standing still on the flat.
@@ -59,6 +80,21 @@ export class Sim {
     const e = this.events;
     this.events = [];
     return e;
+  }
+
+  snowAt(z = this.z) {
+    let found = this.sections[0].snow;
+    for (const x of this.sections) if (x.from <= z) found = x.snow;
+    return found;
+  }
+
+  /**
+   * Seconds around the moment for each grade, for a wall met at z.
+   * Late on a jump there is only the short grace at the lip.
+   */
+  windows(jump, z = this.z) {
+    const perfect = this.snowAt(z).window * this.c.window, good = 0.07 + perfect * 1.5;
+    return { perfect, good, goodLate: jump ? Math.max(perfect, 0.06) : good, late: jump ? this.c.popLate : good };
   }
 
   get multiplier() {
@@ -93,6 +129,9 @@ export class Sim {
     }
 
     this.z += this.c.forwardSpeed * dt * (this.mode === 'bail' ? 0.45 : 1);
+    const snow = this.snowAt();
+    if (snow !== this.snow) this.emit('snow', { snow });
+    this.snow = snow;
     this[this.mode](dt);
 
     if (this.z >= this.c.runLength && this.mode !== 'air' && this.mode !== 'bail') {
@@ -115,17 +154,15 @@ export class Sim {
       return;
     }
     if (!(next.lip ? prev === way && this.dir !== way : this.dir === -way)) return;
-    const { c } = this;
-    const [perfect, good] = next.lip ? [c.popPerfect, c.popGood] : [c.pumpPerfect, c.pumpGood];
     const off = next.t - STEP; // this step has already begun
-    this.emit('act', { jump: next.lip, off, quality: grade(off, perfect, good) });
+    this.emit('act', { jump: next.lip, off, quality: grade(off, this.windows(next.lip, this.z + this.c.forwardSpeed * off)) });
   }
 
-  accel(s, v, dir) {
+  accel(s, v, dir, z = this.z) {
     const { c } = this;
     const energy = (v * v / 2 + c.gravity * surfaceAt(c, s)[1]) / (c.gravity * c.radius);
     const pump = c.pump * (1 + c.slowBoost * Math.max(0, 1 - energy));
-    return -c.gravity * Math.sin(slopeAt(c, s)) + dir * pump - c.drag * v * Math.abs(v);
+    return -c.gravity * Math.sin(slopeAt(c, s)) + dir * pump - c.drag * this.snowAt(z).drag * v * Math.abs(v);
   }
 
   ride(dt) {
@@ -150,7 +187,7 @@ export class Sim {
         this.timer = c.popLate;
         this.emit('lip');
       } else {
-        this.launch(grade(this.t - this.releaseT, c.popPerfect, c.popGood));
+        this.launch(grade(this.t - this.releaseT, this.windows(true)));
       }
     }
   }
@@ -158,8 +195,9 @@ export class Sim {
   /** Still holding at the lip: a short grace to let go, otherwise tap it and drop back in. */
   stall(dt) {
     if (this.dir !== this.side) {
-      this.emit('act', { jump: true, off: this.timer - this.c.popLate, quality: 'late' });
-      return this.launch('late');
+      const off = this.timer - this.c.popLate, quality = grade(off, this.windows(true));
+      this.emit('act', { jump: true, off, quality });
+      return this.launch(quality);
     }
     this.timer -= dt;
     if (this.timer <= 0) {
@@ -184,15 +222,15 @@ export class Sim {
   /** Runs every step, so a press just before or just after the turn both count. */
   judgePump() {
     const { c } = this;
-    if (!this.pumpUsed && this.t - this.apexT > c.pumpGood) {
+    const w = this.windows(false, this.z - c.forwardSpeed * (this.t - this.apexT));
+    if (!this.pumpUsed && this.t - this.apexT > w.good) {
       this.pumpUsed = true;
-      if (this.cued) this.emit('act', { jump: false, off: -c.pumpGood, quality: 'missed' });
+      if (this.cued) this.emit('act', { jump: false, off: -w.good, quality: 'missed' });
     }
     if (this.pumpUsed || this.dir !== this.apexDir || this.pressDir !== this.apexDir) return;
     this.pumpUsed = true;
-    const off = Math.abs(this.pressT - this.apexT);
-    const quality = grade(off, c.pumpPerfect, c.pumpGood);
-    if (quality === 'early') return;
+    const off = this.apexT - this.pressT, quality = grade(off, w);
+    if (quality === 'early' || quality === 'late') return;
     const perfect = quality === 'perfect';
     this.v += this.apexDir * (perfect ? c.pumpPerfectBoost : c.pumpGoodBoost);
     if (perfect) this.flow++;
@@ -208,6 +246,7 @@ export class Sim {
       mode: 'air', v: 0, h: 0, airT: 0, maxH: 0, pop: quality,
       launchV: this.vy, airTime: this.flightTime(this.vy), spin: 0, spinV: 0, grabs: {},
     });
+    this.layStars();
     if (quality === 'perfect') this.flow++;
     this.emit('launch', { quality, speed: this.vy });
   }
@@ -217,6 +256,40 @@ export class Sim {
     const { c } = this;
     const float = c.hang * Math.max(0, 1 - Math.abs(vy) / c.hangSpeed);
     return (vy > 0 ? c.airGravity : c.fallGravity) * (1 - float);
+  }
+
+  /** Stars along the coming flight, one just out of reach, and a big one at a perfect peak. */
+  layStars() {
+    const { c } = this;
+    this.stars = [];
+    this.starsHeld = this.starPoints = 0;
+    let h = 0, { z, vy } = this, next = c.starFrom;
+    const add = (y, big) => {
+      const points = big ? c.bigStarPoints : c.starPoints * (this.stars.length + 1);
+      this.stars.push({ h: y, z, big, points, got: false });
+    };
+    while (vy > 0) {
+      vy -= this.airPull(vy) * STEP;
+      h += vy * STEP;
+      z += c.forwardSpeed * STEP;
+      if (h >= next) { add(next, false); next += c.starGap; }
+    }
+    if (!this.stars.length) return;
+    if (this.pop === 'perfect') {
+      if (this.stars.length > 1 && this.stars.at(-1).h > h - 0.9) this.stars.pop(); // room for the big one
+      add(h + 0.4, true);
+    }
+    else add(Math.max(next, h + 0.9), false);
+  }
+
+  catchStars() {
+    for (const star of this.stars) {
+      if (star.got || Math.hypot(star.h - this.h, star.z - this.z) > 0.7) continue;
+      star.got = true;
+      this.starsHeld++;
+      this.starPoints += star.points;
+      this.emit('star', { index: this.starsHeld, big: star.big, points: star.points });
+    }
   }
 
   flightTime(vy) {
@@ -245,6 +318,7 @@ export class Sim {
     }
     this.spin += this.spinV * dt;
 
+    this.catchStars();
     if (this.grab) this.grabs[this.grab] = (this.grabs[this.grab] || 0) + dt;
     if (this.h <= 0 && this.vy < 0) this.land();
   }
@@ -273,14 +347,15 @@ export class Sim {
     let points = this.maxH * 50 + (degrees / 180) * 150 * (1 + degrees / 720);
     for (const g of grabs) points += 200 + this.grabs[g] * 300;
     points *= (clean ? 1 : 0.5) * (this.pop === 'perfect' ? 1.25 : 1) * (stale ? 0.5 : 1) * this.multiplier;
-    points = Math.round(points / 10) * 10;
+    points = Math.round((points + this.starPoints) / 10) * 10;
+    this.starsBanked += this.starsHeld;
 
     this.score += points;
     this.landed++;
     this.lastTrick = name;
     this.bestHeight = Math.max(this.bestHeight, this.maxH);
     if (!this.best || points > this.best.points) this.best = { name, points };
-    this.emit('land', { quality: clean ? 'clean' : 'sketchy', name, points, stale, height: this.maxH, degrees });
+    this.emit('land', { quality: clean ? 'clean' : 'sketchy', name, points, stale, height: this.maxH, degrees, stars: this.starsHeld });
 
     this.mode = 'ride';
     this.v = -this.side * speed * (clean ? 1 : c.sketchyKeep);
@@ -312,11 +387,11 @@ export class Sim {
     let { s, v } = this;
     const sign = Math.sign(v), path = [s];
     const found = (t, isLip) => {
-      const window = isLip ? this.c.popPerfect : this.c.pumpPerfect;
+      const window = this.windows(isLip, this.z + this.c.forwardSpeed * t).perfect;
       return { t, lip: isLip, s, from: path[Math.max(0, path.length - 1 - Math.round(window / dt))] };
     };
     for (let t = dt; t < horizon; t += dt) {
-      v += this.accel(s, v, dir) * dt;
+      v += this.accel(s, v, dir, this.z + this.c.forwardSpeed * t) * dt;
       s += v * dt;
       path.push(s);
       if (Math.abs(s) >= lip && s * sign > 0) return found(t, Math.abs(v) >= this.c.minLaunch);

@@ -26,6 +26,10 @@ node tools/tune.js     # how a run goes for players of different skill
 
 A timing cue shows the moment to act: purple for a switch, orange for a jump, yellow for now. The default is a meter under the rider: act when the marker reaches the bright band. It stops where you acted and says how you did: perfect, good, early, late or missed. Rings, line and arrow are alternatives in the pause menu (`src/cues.js`).
 
+The snow sets how exact perfect has to be, and the bright band shrinks to match: powder is widest, then groomed, choppy and ice. Each looks different, so you can see it coming. `window` in `src/config.js` scales them all, and is the number for progression to grow.
+
+Jumps higher than about 3 m pull the view back to show a trail of stars. Each is worth more than the last, a perfect jump adds a big one at the top, and they only count if you land.
+
 ## Code
 
 | File | Job | In Godot |

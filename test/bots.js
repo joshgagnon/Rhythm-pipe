@@ -8,6 +8,7 @@ function rng(seed) {
 
 export function play({ error = 0, spin = true, config = {}, seed = 7 } = {}) {
   const sim = new Sim({ ...DEFAULTS, ...config });
+  sim.reset(seed);
   const rand = rng(seed);
   const log = [];
   let dir = 1, offset = 0, mode = '';

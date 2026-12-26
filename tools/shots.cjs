@@ -28,7 +28,7 @@ const dir = process.argv[2] || 'export';
       const { sim } = window.game;
       if (sim.mode === 'air') return steer(sim.airTime - sim.airT > 0.42 ? -sim.side : 0);
       const n = sim.predict();
-      if (n && n.t < 0.07) steer(n.lip ? 0 : -Math.sign(sim.v));
+      if (n && n.t < 0.03) steer(n.lip ? 0 : -Math.sign(sim.v));
       else if (!n && sim.t - sim.apexT < 0.5) steer(sim.apexDir);
     }, 4);
   });

@@ -27,18 +27,30 @@ const PIPE_VS = `${HEAD}
 layout(location=0) in vec4 a; // x, y, z, arc position
 layout(location=1) in float slope;
 uniform mat4 vp; uniform float riderZ;
-out float s, wz, sl, dist;
+out float s, wz, sl, dist, ahead;
 void main() {
   gl_Position = vp * vec4(a.xyz, 1.);
+  ahead = -a.z;
   s = a.w; wz = riderZ - a.z; sl = slope; dist = gl_Position.w;
 }`;
 
 const PIPE_FS = `${FRAGMENT}
-in float s, wz, sl, dist; out vec4 o;
+in float s, wz, sl, dist, ahead; out vec4 o;
+uniform vec2 zones[5]; // where each stretch of snow starts, and its kind
 uniform float lip, flatHalf, glow, glowSide;
 uniform vec3 glowColor;
 uniform sampler2D tex;
 float line(float d, float w) { float f = fwidth(d); return 1. - smoothstep(w - f, w + f, abs(d)); }
+// Powder, groomed, choppy and ice, from 0 to 1 each.
+vec4 snowKind() {
+  vec4 k = vec4(0., 1., 0., 0.);
+  float edge = ahead + abs(fract(s * .4) - .5) * 1.6, f = max(fwidth(edge), 1e-4);
+  for (int i = 0; i < 5; i++) {
+    vec4 next = vec4(equal(ivec4(int(zones[i].y)), ivec4(0, 1, 2, 3)));
+    k = mix(k, next, clamp((edge - zones[i].x) / f + .5, 0., 1.));
+  }
+  return k;
+}
 void main() {
   vec3 tones[6] = vec3[6](vec3(.255,.53,.745), vec3(.45,.715,.875), vec3(.66,.855,.945), vec3(.845,.95,.985), vec3(1.), vec3(1.));
   float a = abs(s);
@@ -47,10 +59,25 @@ void main() {
   float x = (1.15 + light * 2.6) * 3., f = max(fwidth(x), 1e-4);
   float tone = (floor(x) + smoothstep(1. - min(f * 1.5, 1.), 1., fract(x))) / 3.;
   if (a > lip) tone = s < 0. ? 3.7 : 3.4;
-  tone += (pixelArt(tex, vec2(s, wz) / ${TILE.toFixed(6)}).r - .5) * 2.;
+  vec4 kind = a > lip ? vec4(1., 0., 0., 0.) : snowKind();
+  vec2 at = vec2(s, wz) / ${TILE.toFixed(6)};
+  float fine = pixelArt(tex, at).r - .5, broad = pixelArt(tex, at * .5 + .3).r - .5;
+  // Powder is thick and lumpy, groomed is combed, choppy is rutted, ice is polished.
+  float comb = s * 2.4, cw = fwidth(comb), groove = abs(fract(comb) - .5) * 2.;
+  groove = smoothstep(.5 - cw, .5 + cw, groove) * (1. - smoothstep(.25, .7, cw));
+  float ruts = smoothstep(.03, .05, broad) - smoothstep(-.05, -.07, broad) * 1.6;
+  tone += dot(kind, vec4(.35 + broad * 2.6, fine * 1.4 - groove * .22, fine * 3.4 + ruts * .75 - .2, fine * .5));
   tone = clamp(tone, 0., 4.);
   int i = int(tone);
   vec3 c = mix(tones[i], tones[i + 1], tone - float(i));
+  // Two broad shines across the ice, gone in the distance where they would shimmer.
+  float shine = fract((s + wz * .5) / ${TILE.toFixed(6)}), sw = max(fwidth(s + wz * .5) / ${TILE.toFixed(6)}, 1e-4);
+  float gloss = smoothstep(.1 - sw, .1 + sw, shine) - smoothstep(.24 - sw, .24 + sw, shine)
+    + smoothstep(.3 - sw, .3 + sw, shine) - smoothstep(.34 - sw, .34 + sw, shine);
+  gloss *= 1. - smoothstep(14., 40., dist);
+  c = mix(c, c * vec3(.42, .84, .93) + gloss * .11, kind.w);
+  c = mix(c, c * vec3(.87, .89, .95), kind.z);
+  c = mix(c, c * vec3(1., .975, .985) + .015, kind.x);
   // Blue dye lines: solid at the lip, dashed at the foot of each wall.
   float w = .13 + dist * .003, z = wz / ${(TILE / 3).toFixed(6)};
   float dash = clamp(.5 - (abs(fract(z) - .5) - .25) / max(fwidth(z), 1e-4), 0., 1.);
@@ -289,7 +316,7 @@ export class Renderer {
     this.horizon = (this.height / 2) * (1 + Math.tan(pitch) / ty + lift);
   }
 
-  /** scene: { config, z, glow, glowSide, glowColor, ground(r), sprites(r) } */
+  /** scene: { config, z, zones, glow, glowSide, glowColor, ground(r), sprites(r) } */
   draw(scene) {
     const gl = this.gl;
     if (this.lost) return;
@@ -319,9 +346,11 @@ export class Renderer {
     gl.useProgram(this.pipe.p);
     gl.uniformMatrix4fv(u.vp, false, this.vp);
     gl.bindTexture(gl.TEXTURE_2D, this.snow);
-    gl.uniform1f(u.riderZ, scene.z % TILE); // small numbers keep the texture steady
+    gl.uniform1f(u.riderZ, scene.z % (TILE * 4)); // small numbers keep the texture steady
     gl.uniform1f(u.lip, lipS(scene.config));
     gl.uniform1f(u.flatHalf, scene.config.flatHalf);
+    const zones = Array.from({ length: 5 }, (_, i) => scene.zones[i] || [1e6, 1]).flat();
+    gl.uniform2fv(u['zones[0]'], zones.map((v) => Math.max(-1e6, v)));
     gl.uniform1f(u.glow, scene.glow);
     gl.uniform1f(u.glowSide, scene.glowSide);
     gl.uniform3fv(u.glowColor, scene.glowColor);

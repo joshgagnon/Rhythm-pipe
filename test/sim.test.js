@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP, surfaceAt, lipS } from '../src/sim.js';
-import { DEFAULTS } from '../src/config.js';
+import { DEFAULTS, SNOW } from '../src/config.js';
 import { play, hold } from './bots.js';
 
 const airborne = (speed = 8) => {
@@ -80,8 +80,8 @@ test('how you leave the lip depends on when you let go', () => {
       return { dir: next?.lip && next.t <= early ? 0 : sim.dir, grab: null };
     }, () => sim.mode === 'air').find((e) => e.type === 'launch').quality;
   };
-  assert.equal(release(0.05), 'perfect');
-  assert.equal(release(0.17), 'good');
+  assert.equal(release(0.03), 'perfect');
+  assert.equal(release(0.11), 'good');
   assert.equal(release(0.4), 'early');
 });
 
@@ -163,6 +163,46 @@ test('grabs name the trick, and holding one into the snow is sketchy', () => {
   assert.equal(good.find((e) => e.type === 'land').quality, 'clean');
   const held = run(airborne(), { dir: 0, grab: 'indy' }, (s) => s.mode !== 'air');
   assert.equal(held.find((e) => e.type === 'land').quality, 'sketchy');
+});
+
+test('harder snow has a smaller perfect window', () => {
+  const size = ['powder', 'groomed', 'choppy', 'ice'].map((k) => SNOW[k].window);
+  assert.deepEqual(size, [...size].sort((a, b) => b - a));
+  const seen = new Set();
+  for (let seed = 1; seed < 9; seed++) {
+    const sim = new Sim({ ...DEFAULTS });
+    sim.reset(seed * 7919);
+    assert.equal(sim.snowAt(0), SNOW.groomed);
+    for (let z = 0; z < DEFAULTS.runLength; z += 10) seen.add(sim.snowAt(z).name);
+  }
+  assert.equal(seen.size, 4);
+});
+
+test('letting go just after touching the lip can still be perfect', () => {
+  const late = (wait) => {
+    const sim = new Sim({ ...DEFAULTS });
+    sim.v = 20;
+    let at = 0;
+    return run(sim, (s) => {
+      if (s.mode === 'stall') at++;
+      return { dir: at > wait ? 0 : 1, grab: null };
+    }, (s) => s.mode === 'air').find((e) => e.type === 'launch').quality;
+  };
+  assert.deepEqual([late(2), late(6), late(11)], ['perfect', 'good', 'late']);
+});
+
+test('stars need height, and are only kept by landing', () => {
+  const low = airborne(6);
+  run(low, { dir: 0, grab: null }, (s) => s.mode !== 'air');
+  assert.equal(low.stars.length, 0);
+  const high = airborne(14);
+  const events = run(high, { dir: 0, grab: null }, (s) => s.mode !== 'air');
+  assert.ok(events.filter((e) => e.type === 'star').length >= 2);
+  assert.equal(high.starsBanked, events.filter((e) => e.type === 'star').length);
+  assert.ok(high.stars.some((x) => !x.got), 'one stays out of reach');
+  const fall = airborne(14);
+  run(fall, (s) => ({ dir: s.airTime - s.airT < 0.35 && s.airTime - s.airT > 0.12 ? 1 : 0, grab: null }), (s) => s.mode !== 'air');
+  if (fall.mode === 'bail') assert.equal(fall.starsBanked + fall.score, 0);
 });
 
 test('step is fixed', () => assert.equal(STEP, 1 / 120));

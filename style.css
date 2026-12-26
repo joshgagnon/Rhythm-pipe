@@ -40,6 +40,11 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 #gauge.ready i { background: var(--yellow); }
 #gauge b { position: absolute; left: 50%; top: -3px; height: 16px; border-left: 3px solid var(--ink); padding: 14px 0 0 0; font-size: 18px; font-weight: 400; translate: -1px 0; text-indent: -16px; }
 
+#snow { transform-origin: left; display: inline-block; margin-top: 24px; padding: 1px 10px; border: 3px solid var(--ink); background: var(--snow); color: var(--ink); animation: swap .45s steps(8); }
+#snow[data-kind="2"] { background: #c3cbe0; }
+#snow[data-kind="3"] { background: #6fdcf0; }
+@keyframes swap { 0% { transform: scale(1); } 35% { transform: scale(1.3); } 100% { transform: scale(1); } }
+
 #callout { position: fixed; inset: 21% 8px auto; text-align: center; pointer-events: none; }
 #callout div { position: absolute; inset: 0 0 auto; animation: pop 1.3s steps(16) forwards; }
 #callout strong, #callout span { display: block; font-size: 46px; line-height: 1; font-weight: 400; color: var(--snow); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }

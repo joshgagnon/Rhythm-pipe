@@ -13,6 +13,8 @@ export const PROPS = {
   pine: [0, PROP_Y, 48, 80],
   pine2: [56, PROP_Y, 48, 80],
   flag: [112, PROP_Y, 24, 48],
+  star: [144, PROP_Y, 24, 24],
+  bigstar: [176, PROP_Y, 24, 24],
   banner: [208, PROP_Y, 224, 40],
   post: [440, PROP_Y, 12, 80],
 };
@@ -257,6 +259,9 @@ export function buildAtlas() {
     }
   });
 
+  star(put('star'), ['#fff2a8', '#ffcf33', '#f09a1a']);
+  star(put('bigstar'), ['#ffd0e6', '#ff4f9a', '#c41f70']);
+
   const b = put('banner');
   box(b, 0, 0, 224, 40, '#0f1a33'); box(b, 2, 2, 220, 36, '#f0452b'); box(b, 2, 32, 220, 6, '#a82323');
   [...'RHYTHM PIPE'].forEach((ch, n) => {
@@ -274,6 +279,22 @@ export function buildAtlas() {
   box(put('post'), 0, 0, 12, 80, '#0f1a33');
   for (let y = 0; y < 80; y++) box(put('post'), 2, y, 8, 1, y % 16 < 8 ? '#ffffff' : '#f0452b');
   return { data, width: ATLAS_W, height: ATLAS_H };
+}
+
+/** A chunky five-pointed star, lit from the top left. */
+function star(put, [light, mid, dark]) {
+  const inside = (x, y) => {
+    const dx = x - 11.5, dy = y - 12.3, a = Math.atan2(dx, -dy), turn = (Math.PI * 2) / 5;
+    const off = Math.abs(((a % turn) + turn * 1.5) % turn - turn / 2); // 0 on a point
+    // Straight edge from the tip at radius 10.5 to the notch at 5.2.
+    const [tx, ty] = [10.5, 0], [nx, ny] = [5.2 * Math.cos(turn / 2), 5.2 * Math.sin(turn / 2)];
+    const r = Math.hypot(dx, dy), [px, py] = [r * Math.cos(off), r * Math.sin(off)];
+    return (nx - tx) * (py - ty) - (ny - ty) * (px - tx) >= 0;
+  };
+  for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+    if (inside(x, y)) put(x, y, hex(x + y < 19 ? light : x + y < 28 ? mid : dark));
+    else if (inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1)) put(x, y, INK);
+  }
 }
 
 /** Tiling snow, read as brighter or darker than mid grey. Soft flecks and shovel cuts. */

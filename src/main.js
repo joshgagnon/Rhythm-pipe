@@ -55,7 +55,7 @@ function show(next) {
 
 function ride() {
   audio.start();
-  sim.reset();
+  sim.reset(Math.floor(Math.random() * 1e9));
   view.reset();
   $('callout').replaceChildren();
   shownScore = 0;
@@ -73,6 +73,7 @@ function finish() {
   const rows = [
     ['Best run', record ? 'New best!' : best.toLocaleString()],
     ['Best trick', sim.best ? `${sim.best.name}, ${sim.best.points.toLocaleString()}` : 'None yet'],
+    ['Stars', sim.starsBanked.toLocaleString()],
     ['Highest air', `${sim.bestHeight.toFixed(1)} m`],
     ['Landed', `${sim.landed} of ${sim.landed + sim.bails}`],
   ];
@@ -168,9 +169,10 @@ function callout(title, detail = '', kind = '') {
   $('callout').replaceChildren(box);
 }
 
+const starCount = (n) => `${n} star${n === 1 ? '' : 's'}`;
 function announce(e) {
-  if (e.type === 'land') callout(e.name, `+${e.points.toLocaleString()}${e.quality === 'sketchy' ? ' sketchy' : e.stale ? ' repeat' : ''}`);
-  if (e.type === 'bail') callout('Bail!', 'Stop spinning before you land', 'bad');
+  if (e.type === 'land') callout(e.name, `+${e.points.toLocaleString()}${e.quality === 'sketchy' ? ' sketchy' : e.stale ? ' repeat' : ''}${e.stars ? `, ${starCount(e.stars)}` : ''}`);
+  if (e.type === 'bail') callout('Bail!', sim.starsHeld ? `${starCount(sim.starsHeld)} lost` : 'Stop spinning before you land', 'bad');
   const buzz = e.type === 'bail' ? [60, 40, 90] : e.type === 'land' ? 25 : e.type === 'act' && e.quality === 'perfect' ? 15 : 0;
   if (buzz) try { navigator.vibrate?.(buzz); } catch { /* blocked */ }
 }
@@ -178,6 +180,7 @@ function announce(e) {
 // Hints follow what the player is doing until they have landed a few tricks.
 function hint() {
   if (waiting) return 'Touch anywhere and slide left or right to push off';
+  if (sim.mode === 'air' && sim.starsHeld && !sim.starsBanked && lessons < 8) return 'Land to keep your stars';
   if (lessons >= 3) return '';
   if (sim.mode === 'air') return sim.airTime - sim.airT < 0.5 ? 'Let go and land' : 'Slide to spin, tap to grab';
   if (sim.mode !== 'ride') return '';
@@ -195,6 +198,12 @@ function hud(state) {
   $('progress').firstChild.style.transform = `scaleX(${Math.min(1, sim.z / config.runLength)})`;
   $('gauge').firstChild.style.transform = `scaleX(${Math.min(1, sim.energy / 2)})`;
   $('gauge').classList.toggle('ready', sim.energy >= 1);
+  const snow = sim.snowAt();
+  if ($('snow').textContent !== snow.name) {
+    $('snow').textContent = snow.name;
+    $('snow').dataset.kind = snow.kind;
+    $('snow').getAnimations().forEach((a) => { a.cancel(); a.play(); });
+  }
   document.body.classList.toggle('air', sim.mode === 'air');
   const k = input.stick;
   $('stick').hidden = !k;
@@ -242,7 +251,7 @@ function frame(now) {
         if (demo) continue;
         audio.event(e);
         announce(e);
-        if (e.type === 'land' && e.name !== 'Straight air' && lessons < 3) store.set('lessons', ++lessons);
+        if (e.type === 'land' && e.name !== 'Straight air' && lessons < 8) store.set('lessons', ++lessons);
       }
     }
     view.update(sim, dt, renderer.cam);
