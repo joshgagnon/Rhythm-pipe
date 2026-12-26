@@ -23,8 +23,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sim = new Sim(config);
 const view = new View(calm);
 const audio = new Audio();
-const grabButtons = [...document.querySelectorAll('[data-grab]')];
-const input = new Input($('touch'), grabButtons, config);
+const input = new Input($('touch'), config);
 let renderer;
 try {
   renderer = new Renderer($('view'));
@@ -138,7 +137,7 @@ $('copy').onclick = async () => {
 };
 
 // ---- Heads-up display
-let shownScore = 0;
+let shownScore = 0, shownGrab = null;
 function callout(title, detail = '', kind = '') {
   const box = document.createElement('div'), strong = document.createElement('strong');
   box.className = kind;
@@ -164,7 +163,7 @@ function announce(e) {
 function hint() {
   if (waiting) return 'Touch anywhere and slide right to drop in';
   if (lessons >= 3) return '';
-  if (sim.mode === 'air') return sim.airTime - sim.airT < 0.6 ? 'Let go and land' : 'Slide to spin, hold a grab';
+  if (sim.mode === 'air') return sim.airTime - sim.airT < 0.6 ? 'Let go and land' : 'Slide to spin, tap to grab';
   if (sim.mode !== 'ride') return '';
   if (sim.energy < 0.05) return 'Slide right to get moving';
   if (sim.energy >= 1 || view.next?.lip) return 'Keep pushing, let go as the ring closes';
@@ -181,13 +180,17 @@ function hud(state) {
   $('gauge').firstChild.style.transform = `scaleX(${Math.min(1, sim.energy / 2)})`;
   $('gauge').classList.toggle('ready', sim.energy >= 1);
   document.body.classList.toggle('air', sim.mode === 'air');
-  // At rest the stick waits bottom centre as a reminder; it jumps to your thumb.
-  const k = input.stick, at = k || { x: innerWidth / 2, y: innerHeight - 110, dx: state.dir * config.stickReach, dy: 0 };
-  $('stick').style.transform = `translate(${at.x}px, ${at.y}px)`;
-  $('stick').firstChild.style.transform = `translate(${at.dx}px, ${at.dy}px)`;
-  $('stick').classList.toggle('rest', !k);
-  $('stick').classList.toggle('on', state.dir !== 0);
-  for (const b of grabButtons) b.classList.toggle('on', state.grab === b.dataset.grab);
+  const k = input.stick;
+  $('stick').hidden = !k;
+  if (k) {
+    const pull = Math.min(1, config.stickReach / (Math.hypot(k.dx, k.dy) || 1));
+    $('stick').style.transform = `translate(${k.x}px, ${k.y}px)`;
+    $('stick').firstChild.style.transform = `translate(${k.dx * pull}px, ${k.dy * pull}px)`;
+    $('stick').classList.toggle('held', k.id !== null);
+    $('stick').classList.toggle('on', k.id !== null && state.dir !== 0);
+  }
+  if (state.grab && state.grab !== shownGrab) callout(state.grab[0].toUpperCase() + state.grab.slice(1), '', 'small');
+  shownGrab = state.grab;
   set($('hint'), hint());
 }
 
@@ -209,9 +212,10 @@ let last = 0, owed = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0);
   last = now;
+  renderer.pace(dt);
   if (screen === 'play' || screen === 'demo') {
     const demo = screen === 'demo';
-    const state = input.read();
+    const state = input.read(sim);
     if (waiting && state.dir > 0) waiting = false;
     if (!demo && waiting) owed = 0;
     else for (owed += dt; owed >= STEP; owed -= STEP) {

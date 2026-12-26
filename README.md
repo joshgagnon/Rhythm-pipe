@@ -14,10 +14,10 @@ node tools/tune.js     # how a run goes for players of different skill
 
 | | Touch | Keyboard |
 |---|---|---|
-| Push left or right | Touch anywhere and slide that way | Arrow keys, or A and D |
+| Push left or right | Touch anywhere, then slide that way | Arrow keys, or A and D |
 | Jump | Lift, or return to the middle, as you reach the lip | Same |
 | Spin, in the air | Slide and hold | Same |
-| Grab, in the air | Hold Indy, Melon or Method | J, K, L |
+| Grab, in the air | Tap: Indy, then Melon, then Method. A second finger can tap while the first spins | J, K, L |
 | Pause | Button | P or Esc |
 
 1. **Pump.** You start high on the left wall; steer right to drop in. Steer the way you are riding and reverse as you turn at the top of the wall. Well-timed switches add speed.
@@ -33,7 +33,7 @@ The ring around the rider closes on the moment to act: white for a switch, orang
 | `src/config.js` | Every gameplay number | A `Resource` |
 | `src/sim.js` | The whole game: physics, timing, tricks, score | `_physics_process` at 120 Hz |
 | `src/view.js` | Pose, camera, props, particles, timing ring | Scene nodes, `Sprite3D` |
-| `src/renderer.js` | WebGL2 pipe, sprites, pixel upscale | `MeshInstance3D` and a low-resolution `SubViewport` |
+| `src/renderer.js` | WebGL2 pipe and sprites: pixel art textures at full resolution, smoothed edges | `MeshInstance3D`, `Sprite3D` with mipmaps, MSAA |
 | `src/sprites.js` | Generates the pixel art | Import the PNGs from `tools/export-sprites.js` |
 | `src/input.js`, `src/audio.js`, `src/main.js` | Controls, synth, screens | Input map, audio players, UI |
 

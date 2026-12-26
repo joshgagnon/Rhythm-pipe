@@ -1,24 +1,25 @@
 // Pixel sprites, generated in code. The rider is a small 3D figure rasterised
-// at 16 headings per pose, so every spin frame stays consistent. No DOM here:
+// at 32 headings per pose, so every spin frame stays consistent. No DOM here:
 // output is a plain RGBA buffer (tools/export-sprites.js writes it as a PNG).
 export const CELL = 48;
-export const YAWS = 16;
+export const YAWS = 32;
 export const POSES = ['ride', 'crouch', 'air', 'indy', 'melon', 'method', 'bail'];
 export const FOOT_Y = 41; // row of the board's base within a cell
 
-// Extra sprites sit on rows under the rider: [column, row, width, height] in pixels.
+// Extra sprites sit on a row under the rider: [column, row, width, height] in pixels.
+// Gaps between them stop neighbours bleeding in when they shrink with distance.
 const PROP_Y = POSES.length * CELL;
 export const PROPS = {
   pine: [0, PROP_Y, 48, 80],
-  pine2: [48, PROP_Y, 48, 80],
-  flag: [96, PROP_Y, 24, 48],
-  fan: [120, PROP_Y, 24, 36],
-  fan2: [144, PROP_Y, 24, 36],
-  banner: [176, PROP_Y, 224, 40],
-  post: [408, PROP_Y, 12, 80],
+  pine2: [56, PROP_Y, 48, 80],
+  flag: [112, PROP_Y, 24, 48],
+  fan: [144, PROP_Y, 24, 36],
+  fan2: [176, PROP_Y, 24, 36],
+  banner: [208, PROP_Y, 224, 40],
+  post: [440, PROP_Y, 12, 80],
 };
 export const ATLAS_W = CELL * YAWS;
-export const ATLAS_H = PROP_Y + 80;
+export const ATLAS_H = PROP_Y + 88;
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 // Each material: shadow, base, light
@@ -187,6 +188,24 @@ export function buildAtlas() {
   box(put('post'), 0, 0, 12, 80, '#0f1a33');
   for (let y = 0; y < 80; y++) box(put('post'), 2, y, 8, 1, y % 16 < 8 ? '#ffffff' : '#f0452b');
   return { data, width: ATLAS_W, height: ATLAS_H };
+}
+
+/** Tiling snow, read as brighter or darker than mid grey. Soft flecks and shovel cuts. */
+export const SNOW_SIZE = 128;
+export function buildSnow() {
+  const n = SNOW_SIZE, data = new Uint8ClampedArray(n * n * 4).fill(255);
+  let seed = 99;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const r = (k) => Math.floor(rnd() * k);
+  const shade = new Float32Array(n * n);
+  const patch = (x, y, w, h, v) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) shade[((y + j) % n) * n + ((x + i) % n)] += v;
+  };
+  for (let i = 0; i < 70; i++) patch(r(n), r(n), 6 + r(16), 2 + r(5), rnd() < 0.5 ? -0.07 : 0.07);
+  for (let i = 0; i < 150; i++) patch(r(n), r(n), 1 + r(4), 1, rnd() < 0.6 ? -0.16 : 0.12);
+  for (const y of [0, 64]) for (let x = 0; x < n; x += 8) if (rnd() < 0.85) patch(x, y + r(2), 8, 2, -0.2);
+  shade.forEach((v, i) => { data.fill(128 + Math.max(-0.35, Math.min(0.25, v)) * 127, i * 4, i * 4 + 3); });
+  return { data, width: n, height: n };
 }
 
 /** Mountain panorama, tiles horizontally. Transparent above the peaks. */

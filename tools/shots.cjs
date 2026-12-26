@@ -12,10 +12,12 @@ const dir = process.argv[2] || 'export';
   await page.goto('http://localhost:8080/?debug');
   await page.waitForTimeout(500);
   await shot('1-title');
+  if (await page.locator('#play').isHidden()) throw new Error(`Renderer failed: ${await page.evaluate(() => import('./src/renderer.js').then((m) => { new m.Renderer(document.createElement('canvas')); }).catch((e) => e.message))}`);
   await page.tap('#play');
   await page.evaluate(() => { game.sim.c.runLength = 170; });
   await page.waitForTimeout(300);
   await shot('1b-ready');
+  await page.evaluate(() => { game.renderer.pace = () => {}; }); // full resolution, however slow
   // Real key events, timed by the same prediction the ring uses.
   await page.evaluate(() => {
     let held = 0;

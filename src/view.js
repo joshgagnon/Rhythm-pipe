@@ -134,25 +134,30 @@ export class View {
 
   props(r, sim) {
     const { c } = sim, edge = c.flatHalf + c.radius, base = c.radius;
-    const stand = (name, x, z, k = 1) => {
+    const stand = (name, x, z, k = 1, hop = 0) => {
       const [u, v, w, h] = PROPS[name];
-      r.billboard(x, base + (h * PX * k) / 2 - 0.1, sim.z - z, w * PX * k, h * PX * k, [u, v, w, h]);
+      r.billboard(x, base + (h * PX * k) / 2 - 0.1 + hop, sim.z - z, w * PX * k, h * PX * k, [u, v, w, h], [1, 1, 1, fade(z)]);
     };
-    for (let i = Math.ceil((sim.z + 125) / 3); i * 3 > sim.z - 6; i--) {
+    // Scenery fades in far away and out as it reaches the camera.
+    const fade = (z) => Math.max(0, Math.min(1, (sim.z + 150 - z) / 40, (z - sim.z + 7.5) / 2.5));
+    for (let i = Math.ceil((sim.z + 150) / 3); i * 3 > sim.z - 10; i--) {
       for (const side of [-1, 1]) {
         const n = hash(i * 2 + side * 0.31);
         const z = i * 3 + n * 2;
         stand(n > 0.5 ? 'pine' : 'pine2', side * (edge + 4.5 + n * 17), z, 1.3 + hash(i + side) * 0.9);
         const crowd = z < 25 || z > c.runLength - 35 || hash(Math.floor(i / 6) + side * 9) > 0.72;
-        if (crowd && hash(i * 5 + side) > 0.35) stand((i + Math.floor(sim.t * 4)) % 2 ? 'fan' : 'fan2', side * (edge + 1.3 + n * 2), z);
+        if (crowd && hash(i * 5 + side) > 0.35) {
+          const hop = this.calm ? 0 : Math.abs(Math.sin(sim.t * 5 + n * 9)) * 0.16;
+          stand((n * 10) % 1 > 0.5 ? 'fan' : 'fan2', side * (edge + 1.3 + n * 2), z, 1, hop);
+        }
       }
       if (i % 5 === 0) { stand('flag', edge + 0.6, i * 3); stand('flag', -edge - 0.3, i * 3); }
     }
     for (const z of [14, c.runLength]) {
-      if (z < sim.z - 5 || z > sim.z + 130) continue;
+      if (z < sim.z - 8 || z > sim.z + 150) continue;
       for (const side of [-1, 1]) stand('post', side * (edge + 1), z, 2);
       const [u, v, w, h] = PROPS.banner;
-      r.billboard(0, base + 7, sim.z - z, edge * 2 + 2.6, 2.6, [u, v, w, h]);
+      r.billboard(0, base + 7, sim.z - z, edge * 2 + 2.6, 2.6, [u, v, w, h], [1, 1, 1, fade(z)]);
     }
   }
 

@@ -20,22 +20,12 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 .row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
 
 #stick {
-  --oct: polygon(30% 0, 70% 0, 70% 8%, 85% 8%, 85% 15%, 92% 15%, 92% 30%, 100% 30%, 100% 70%, 92% 70%, 92% 85%, 85% 85%, 85% 92%, 70% 92%, 70% 100%, 30% 100%, 30% 92%, 15% 92%, 15% 85%, 8% 85%, 8% 70%, 0 70%, 0 30%, 8% 30%, 8% 15%, 15% 15%, 15% 8%, 30% 8%);
-  position: fixed; left: 0; top: 0; width: 128px; height: 128px; margin: -64px; display: grid; place-items: center;
-  background: #0f1a3380; clip-path: var(--oct); pointer-events: none;
+  position: fixed; left: 0; top: 0; width: 132px; height: 132px; margin: -66px; display: grid; place-items: center;
+  border-radius: 50%; background: #0f1a3314; border: 2px solid #0f1a3359; opacity: .5; pointer-events: none;
 }
-#stick i { width: 56px; height: 56px; background: var(--snow); clip-path: var(--oct); }
-#stick.rest { opacity: .55; }
-#stick.on i { background: var(--red); }
-
-#grabs {
-  position: fixed; left: 16px; right: 16px; /* Above where a thumb rests, so touching again to spin never lands on a grab. */
-  bottom: 250px;
-  display: flex; gap: 10px; max-width: 520px; margin: auto; opacity: 0; pointer-events: none; transition: opacity .1s;
-}
-#grabs button { flex: 1; min-height: 60px; padding: 4px; background: var(--yellow); touch-action: none; }
-.air #grabs { opacity: 1; pointer-events: auto; }
-#grabs button.on { background: var(--snow); }
+#stick i { width: 58px; height: 58px; border-radius: 50%; background: #ffffff66; border: 2px solid #0f1a3359; }
+#stick.held { opacity: 1; }
+#stick.on i { background: #f0452b80; }
 
 #hud { position: fixed; inset: 0 0 auto; padding: 0 16px; pointer-events: none; }
 #hud button { pointer-events: auto; width: 48px; padding: 0; }
@@ -62,8 +52,7 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
   bottom: 186px;
   background: var(--ink); color: var(--snow); text-align: center; pointer-events: none;
 }
-.air #hint { bottom: 326px; }
-#hint:empty, .idle #hint, .idle #hud, .idle #stick, .idle #grabs, .idle #callout { display: none; }
+#hint:empty, .idle #hint, .idle #hud, .idle #stick, .idle #callout { display: none; }
 
 .panel {
   position: fixed; inset: auto 0 0; max-height: 100%; overflow: auto; touch-action: pan-y; padding: 22px max(20px, calc(50% - 220px)) max(24px, env(safe-area-inset-bottom));
@@ -87,8 +76,7 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 textarea { width: 100%; margin-top: 14px; font: 16px/1.4 ui-monospace, monospace; border: 3px solid var(--ink); user-select: text; -webkit-user-select: text; }
 
 @media (max-height: 520px) {
-  #grabs { left: auto; right: 16px; bottom: 24px; width: 130px; flex-direction: column; }
-  #hint, .air #hint { bottom: 20px; }
+  #hint { bottom: 20px; }
   #callout { top: 8%; }
   .panel { gap: 8px; padding-top: 12px; }
 }

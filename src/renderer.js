@@ -1,16 +1,26 @@
-// WebGL2. Draws the 3D pipe and sprite billboards into a small framebuffer,
-// then scales it up by a whole number so every pixel stays square.
+// WebGL2. Pixel art drawn at full resolution: sprites and snow keep their square
+// texels, while edges, rotation and distance are smoothed so nothing shimmers.
 // Render space: x right, y up, -z down the pipe. The rider is always at z = 0.
-import { buildAtlas, buildMountains, ATLAS_W, ATLAS_H } from './sprites.js';
+import { buildAtlas, buildMountains, buildSnow, ATLAS_W, ATLAS_H, SNOW_SIZE } from './sprites.js';
 import { surfaceAt, slopeAt, lipS } from './sim.js';
 
-const SHORT_SIDE = 210; // target pixels across the short side of the screen
+const MAX_RATIO = 2; // device pixels per CSS pixel; more costs battery for little gain
+const ART = 210; // background art pixels across the short side of the screen
+const TILE = SNOW_SIZE / 21; // metres per repeat of the snow; texels match the sprites
 const FLOATS = 9;
 
 const HEAD = `#version 300 es
 precision highp float;
-const float B[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
-float bayer(vec2 p) { ivec2 i = ivec2(p) & 3; return (B[i.y * 4 + i.x] + .5) / 16. - .5; }
+`;
+
+const FRAGMENT = `${HEAD}
+const vec3 HAZE = vec3(.86, .95, .985);
+// Square texels with a one-pixel soft edge when enlarged, mipmaps when shrunk.
+vec4 pixelArt(sampler2D tex, vec2 uv) {
+  vec2 size = vec2(textureSize(tex, 0)), p = uv * size, seam = floor(p + .5);
+  p = seam + clamp((p - seam) / clamp(fwidth(p), 1e-4, 1.), -.5, .5);
+  return textureGrad(tex, p / size, dFdx(uv), dFdy(uv));
+}
 `;
 
 const PIPE_VS = `${HEAD}
@@ -23,30 +33,31 @@ void main() {
   s = a.w; wz = riderZ - a.z; sl = slope; dist = gl_Position.w;
 }`;
 
-const PIPE_FS = `${HEAD}
+const PIPE_FS = `${FRAGMENT}
 in float s, wz, sl, dist; out vec4 o;
 uniform float lip, flatHalf, glow, glowSide;
 uniform vec3 glowColor;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+uniform sampler2D tex;
+float line(float d, float w) { float f = fwidth(d); return 1. - smoothstep(w - f, w + f, abs(d)); }
 void main() {
-  vec3 tones[5] = vec3[5](vec3(.255,.53,.745), vec3(.45,.715,.875), vec3(.66,.855,.945), vec3(.845,.95,.985), vec3(1.));
-  float near = clamp(1.3 - dist / 45., 0., 1.);
+  vec3 tones[6] = vec3[6](vec3(.255,.53,.745), vec3(.45,.715,.875), vec3(.66,.855,.945), vec3(.845,.95,.985), vec3(1.), vec3(1.));
   float a = abs(s);
   float light = dot(vec2(-sin(sl), cos(sl)), vec2(-.62, .78));
-  float tone = 1.15 + light * 2.6;
+  // Clean steps of shade up the walls, each with a smoothed edge.
+  float x = (1.15 + light * 2.6) * 3., f = max(fwidth(x), 1e-4);
+  float tone = (floor(x) + smoothstep(1. - min(f * 1.5, 1.), 1., fract(x))) / 3.;
   if (a > lip) tone = s < 0. ? 3.7 : 3.4;
-  tone += (hash(floor(vec2(s * 5., wz * 3.))) - .5) * .7 * near;
-  // Grooming marks and shovel cuts give the eye something to track speed by.
-  if (fract(wz / 3.) < .06) tone -= .8 * near;
-  if (a > flatHalf && a < lip && fract(s * 1.5) < .08) tone -= .35 * near;
-  vec3 c = tones[int(clamp(floor(tone + bayer(gl_FragCoord.xy) * .8 + .5), 0., 4.))];
+  tone += (pixelArt(tex, vec2(s, wz) / ${TILE.toFixed(6)}).r - .5) * 2.;
+  tone = clamp(tone, 0., 4.);
+  int i = int(tone);
+  vec3 c = mix(tones[i], tones[i + 1], tone - float(i));
   // Blue dye lines: solid at the lip, dashed at the foot of each wall.
-  float w = .13 + dist * .004;
-  if (abs(a - lip + .1) < w) c = vec3(.09, .36, .72);
-  if (abs(a - flatHalf) < w * .5 && fract(wz / 2.) < .5) c = vec3(.2, .52, .82);
-  if (glow > 0. && s * glowSide > 0. && abs(a - lip + .15) < .3 && dist < 22.) c = mix(c, glowColor, glow);
-  float haze = clamp((dist - 30.) / 110., 0., 1.);
-  o = vec4(mix(c, vec3(.85, .95, .98), step(.5, haze + bayer(gl_FragCoord.xy) * .5) * .55 + haze * .4), 1.);
+  float w = .13 + dist * .003, z = wz / ${(TILE / 3).toFixed(6)};
+  float dash = clamp(.5 - (abs(fract(z) - .5) - .25) / max(fwidth(z), 1e-4), 0., 1.);
+  c = mix(c, vec3(.2, .52, .82), line(a - flatHalf, w * .5) * dash);
+  c = mix(c, vec3(.09, .36, .72), line(a - lip + .1, w));
+  if (s * glowSide > 0.) c = mix(c, glowColor, glow * line(a - lip + .15, .3) * (1. - smoothstep(14., 24., dist)));
+  o = vec4(mix(c, HAZE, smoothstep(25., 170., dist)), 1.);
 }`;
 
 const SPRITE_VS = `${HEAD}
@@ -55,44 +66,45 @@ uniform mat4 vp; out vec2 t; out vec4 c; out float dist;
 void main() { gl_Position = vp * vec4(p, 1.); t = uv; c = color; dist = gl_Position.w; }`;
 
 // u < 0 means a flat-coloured quad; otherwise the colour tints the texture.
-const SPRITE_FS = `${HEAD}
+// Output is premultiplied.
+const SPRITE_FS = `${FRAGMENT}
 in vec2 t; in vec4 c; in float dist; out vec4 o; uniform sampler2D tex;
 void main() {
-  vec4 q = c;
-  if (t.x >= 0.) { q = texture(tex, t) * c; if (q.a < .5) discard; }
-  float haze = clamp((dist - 30.) / 110., 0., .8);
-  o = vec4(mix(q.rgb, vec3(.85, .95, .98), haze), q.a);
+  vec4 q = pixelArt(tex, max(t, 0.));
+  q = t.x < 0. ? vec4(c.rgb * c.a, c.a) : vec4(q.rgb * c.rgb, q.a) * c.a;
+  o = vec4(mix(q.rgb, HAZE * q.a, smoothstep(25., 170., dist)), q.a);
 }`;
 
 const SCREEN_VS = `${HEAD}
-out vec2 uv;
-void main() { uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
+void main() { vec2 uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
 
-const SKY_FS = `${HEAD}
-in vec2 uv; out vec4 o; uniform sampler2D tex; uniform vec2 size; uniform float horizon, shift;
+const SKY_FS = `${FRAGMENT}
+out vec4 o; uniform sampler2D tex; uniform vec2 size; uniform float horizon, shift, art;
 void main() {
-  vec2 px = gl_FragCoord.xy;
-  float h = (px.y - horizon) / size.y;
-  float band = floor(clamp(h * 1.5, 0., 1.) * 9. + bayer(px) + .5) / 9.;
-  vec3 c = mix(vec3(.88, .965, .98), vec3(.1, .56, .8), band);
-  vec2 sun = px - vec2(size.x * .24 - shift * .2, horizon + size.y * .27);
-  float r = length(sun);
-  if (r < 11.) c = vec3(1., .98, .86); else if (r < 16. + bayer(px) * 4.) c = mix(c, vec3(1., .97, .8), .55);
+  // Everything here is in background art pixels.
+  vec2 px = gl_FragCoord.xy / art;
+  float soft = 1. / art, x = clamp((px.y - horizon) / size.y * 1.5, 0., 1.) * 16.;
+  float band = (floor(x) + smoothstep(1. - max(fwidth(x), 1e-4) * 1.5, 1., fract(x))) / 16.;
+  vec3 c = mix(HAZE, vec3(.1, .56, .8), band);
+  float r = length(px - vec2(size.x * .24 - shift * .2, horizon + size.y * .27));
+  c = mix(c, vec3(1., .97, .8), .35 * (1. - smoothstep(17. - soft, 17. + soft, r)));
+  c = mix(c, vec3(1., .98, .86), 1. - smoothstep(11. - soft, 11. + soft, r));
   vec2 m = vec2((px.x + shift) / 512., 1. - (px.y - horizon + 4.) / 96.);
-  if (m.y > 0. && m.y < 1.) { vec4 q = texture(tex, m); if (q.a > .5) c = q.rgb; }
+  vec4 q = pixelArt(tex, m);
+  if (m.y > .005 && m.y < 1.) c = c * (1. - q.a) + q.rgb;
   o = vec4(c, 1.);
 }`;
-
-const COPY_FS = `${HEAD}
-out vec4 o; uniform sampler2D tex; uniform float scale;
-void main() { o = vec4(texelFetch(tex, ivec2(gl_FragCoord.xy / scale), 0).rgb, 1.); }`;
 
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.cam = { x: 0, y: 4, shake: 0 };
+    this.maxRatio = MAX_RATIO;
+    this.slow = 0;
+    this.n = 0;
+    this.sprites = [];
     this.quads = new Float32Array(FLOATS * 6 * 6000);
-    const gl = (this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false }));
+    const gl = (this.gl = canvas.getContext('webgl2', { alpha: false, antialias: true }));
     if (!gl) throw new Error('WebGL2 is not available');
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.setup(); });
@@ -104,9 +116,9 @@ export class Renderer {
     this.pipe = this.program(PIPE_VS, PIPE_FS);
     this.sprite = this.program(SPRITE_VS, SPRITE_FS);
     this.sky = this.program(SCREEN_VS, SKY_FS);
-    this.copy = this.program(SCREEN_VS, COPY_FS);
-    this.atlas = this.texture(buildAtlas());
+    this.atlas = this.texture(buildAtlas(), gl.CLAMP_TO_EDGE, 3);
     this.mountains = this.texture(buildMountains(), gl.REPEAT);
+    this.snow = this.texture(buildSnow(), gl.REPEAT, 7);
     this.empty = gl.createVertexArray();
 
     this.pipeVao = gl.createVertexArray();
@@ -121,10 +133,6 @@ export class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, this.quads.byteLength, gl.DYNAMIC_DRAW);
     this.attributes([3, 2, 4]);
 
-    this.target = this.texture({ data: null, width: 1, height: 1 });
-    this.depth = gl.createRenderbuffer();
-    this.fbo = gl.createFramebuffer();
-    this.width = 0;
     this.shape = '';
     this.resize();
   }
@@ -158,34 +166,38 @@ export class Renderer {
     return { p, u };
   }
 
-  texture({ data, width, height }, wrap = this.gl.CLAMP_TO_EDGE) {
+  /** Art is fully opaque or fully clear, so it is already premultiplied for blending. */
+  texture({ data, width, height }, wrap, mips = 0) {
     const gl = this.gl, t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data && new Uint8Array(data.buffer));
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+    if (mips) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, mips);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (ext) gl.texParameteri(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    }
     return t;
   }
 
   resize() {
-    const gl = this.gl, dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
-    if (this.width && this.canvas.width === w && this.canvas.height === h) return;
-    this.canvas.width = w;
-    this.canvas.height = h;
-    this.scale = Math.max(1, Math.round(Math.min(w, h) / SHORT_SIDE));
-    this.width = Math.ceil(w / this.scale);
-    this.height = Math.ceil(h / this.scale);
-    gl.bindTexture(gl.TEXTURE_2D, this.target);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.width, this.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, this.depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, this.width, this.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.target, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depth);
+    const ratio = Math.min(window.devicePixelRatio || 1, this.maxRatio);
+    this.width = Math.max(1, Math.round(this.canvas.clientWidth * ratio));
+    this.height = Math.max(1, Math.round(this.canvas.clientHeight * ratio));
+    if (this.canvas.width !== this.width) this.canvas.width = this.width;
+    if (this.canvas.height !== this.height) this.canvas.height = this.height;
+  }
+
+  /** Lower the resolution a step after about a second below 25 frames per second. */
+  pace(dt) {
+    this.slow = dt > 0.04 ? this.slow + dt : Math.max(0, this.slow - dt);
+    if (this.slow < 1 || this.maxRatio <= 1) return;
+    this.maxRatio = Math.max(1, this.maxRatio - 0.5);
+    this.slow = 0;
   }
 
   buildPipe(c) {
@@ -200,7 +212,7 @@ export class Renderer {
     points.push([c.flatHalf + c.radius, c.radius, lip + 0.001, 0], [c.flatHalf + c.radius + 90, c.radius, lip + 90, 0]);
     for (let i = 1; i < points.length; i++) {
       const [a, b] = [points[i - 1], points[i]];
-      for (const [p, z] of [[a, 14], [b, 14], [a, -170], [a, -170], [b, 14], [b, -170]]) out.push(p[0], p[1], z, p[2], p[3]);
+      for (const [p, z] of [[a, 14], [b, 14], [a, -3000], [a, -3000], [b, 14], [b, -3000]]) out.push(p[0], p[1], z, p[2], p[3]);
     }
     this.pipeCount = out.length / 5;
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.pipeBuffer);
@@ -208,8 +220,6 @@ export class Renderer {
   }
 
   // ---- Quad batch. Colours are [r, g, b, a] from 0 to 1.
-  begin() { this.n = 0; }
-
   quad(corners, uv, color) {
     if ((this.n + 6) * FLOATS > this.quads.length) return;
     for (const i of [0, 1, 2, 2, 1, 3]) {
@@ -223,6 +233,17 @@ export class Renderer {
 
   /** Upright rectangle facing the camera, rolled by `roll` radians about its centre. */
   billboard(x, y, z, w, h, uv, color = [1, 1, 1, 1], roll = 0) {
+    this.sprites.push([z, x, y, w, h, uv, color, roll]);
+  }
+
+  /** Soft edges need blending, and blending needs the farthest drawn first. */
+  sortSprites() {
+    this.sprites.sort((a, b) => a[0] - b[0]);
+    for (const sprite of this.sprites) this.place(...sprite);
+    this.sprites.length = 0;
+  }
+
+  place(z, x, y, w, h, uv, color, roll) {
     const c = Math.cos(roll), s = Math.sin(roll);
     this.quad([[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([i, j]) => {
       const a = (i * w) / 2, b = (j * h) / 2;
@@ -250,13 +271,13 @@ export class Renderer {
     const pitch = aspect < 1 ? 0.3 : 0.2, c = Math.cos(pitch), s = Math.sin(pitch);
     const shake = this.cam.shake;
     const ex = this.cam.x + (Math.random() - 0.5) * shake, ey = this.cam.y + (Math.random() - 0.5) * shake, ez = 9.5;
-    const near = 0.5, far = 200, A = (far + near) / (far - near), D = (-2 * far * near) / (far - near);
+    const near = 0.5, far = 3200, A = (far + near) / (far - near), D = (-2 * far * near) / (far - near);
     const row = (x, y, z, k = 1) => [x * k, y * k, z * k, -(x * ex + y * ey + z * ez) * k];
     const r0 = row(1, 0, 0, 1 / tx), r1 = row(0, c, -s, 1 / ty), w = row(0, -s, -c);
     const r2 = w.map((v, i) => v * A + (i === 3 ? D : 0));
     this.vp = new Float32Array(16);
     [r0, r1, r2, w].forEach((r, j) => r.forEach((v, i) => { this.vp[i * 4 + j] = v; }));
-    this.horizon = Math.round((this.height / 2) * (1 + Math.tan(pitch) / ty));
+    this.horizon = (this.height / 2) * (1 + Math.tan(pitch) / ty);
   }
 
   /** scene: { config, z, glow, glowSide, glowColor, ground(r), sprites(r) } */
@@ -267,7 +288,6 @@ export class Renderer {
     this.buildPipe(scene.config);
     this.camera();
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, this.width, this.height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -277,9 +297,11 @@ export class Renderer {
     gl.bindVertexArray(this.empty);
     gl.useProgram(this.sky.p);
     gl.bindTexture(gl.TEXTURE_2D, this.mountains);
-    gl.uniform2f(this.sky.u.size, this.width, this.height);
-    gl.uniform1f(this.sky.u.horizon, this.horizon);
-    gl.uniform1f(this.sky.u.shift, Math.round(this.cam.x * 4 + 90));
+    const art = Math.min(this.width, this.height) / ART;
+    gl.uniform1f(this.sky.u.art, art);
+    gl.uniform2f(this.sky.u.size, this.width / art, this.height / art);
+    gl.uniform1f(this.sky.u.horizon, this.horizon / art);
+    gl.uniform1f(this.sky.u.shift, this.cam.x * 4 + 90);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.enable(gl.DEPTH_TEST);
@@ -287,7 +309,8 @@ export class Renderer {
     const { u } = this.pipe;
     gl.useProgram(this.pipe.p);
     gl.uniformMatrix4fv(u.vp, false, this.vp);
-    gl.uniform1f(u.riderZ, scene.z);
+    gl.bindTexture(gl.TEXTURE_2D, this.snow);
+    gl.uniform1f(u.riderZ, scene.z % TILE); // small numbers keep the texture steady
     gl.uniform1f(u.lip, lipS(scene.config));
     gl.uniform1f(u.flatHalf, scene.config.flatHalf);
     gl.uniform1f(u.glow, scene.glow);
@@ -297,23 +320,12 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLES, 0, this.pipeCount);
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
-    this.begin();
     scene.ground(this);
+    scene.sprites(this);
+    this.sortSprites();
     this.flush();
     gl.depthMask(true);
-    scene.sprites(this);
-    this.flush();
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.BLEND);
-    gl.useProgram(this.copy.p);
-    gl.bindTexture(gl.TEXTURE_2D, this.target);
-    gl.uniform1f(this.copy.u.scale, this.scale);
-    gl.bindVertexArray(this.empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

@@ -1,57 +1,49 @@
 // Touch, mouse and keyboard to { dir, grab }.
-// A floating stick: touch anywhere, slide left or right to steer, lift or return
-// to the middle to let go. A second finger can hold a grab button.
+// Touch anywhere to place the stick, slide left or right of that point to steer.
+// In the air, a quick tap grabs: each tap in the same jump moves to the next one.
+// Tap with the same thumb, or with a second finger while the first keeps spinning.
+import { GRABS } from './sim.js';
+
+const TAP_TIME = 260; // milliseconds
 const KEYS = {
   ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1,
   KeyJ: 'indy', KeyK: 'melon', KeyL: 'method', Digit1: 'indy', Digit2: 'melon', Digit3: 'method',
 };
 
 export class Input {
-  constructor(surface, grabButtons, config) {
-    this.held = new Map(); // pointer id or key code -> -1 | 1 | grab name
+  constructor(surface, config) {
+    this.config = config;
+    this.held = new Map(); // key code -> -1 | 1 | grab name
     this.enabled = false;
-    this.stick = null; // { id, x, y, dx, dy }: centre, and thumb offset from it
-    const capture = (el, id) => { try { el.setPointerCapture(id); } catch { /* finger already gone */ } };
+    this.stick = null; // { id, x, y, dx, dy }; stays where it was placed, id is null once lifted
+    this.reset();
+    const capture = (id) => { try { surface.setPointerCapture(id); } catch { /* finger already gone */ } };
 
     surface.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (!this.enabled) return;
-      capture(surface, e.pointerId);
-      this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+      capture(e.pointerId);
+      if (this.airborne && this.stick?.id != null) {
+        this.taps++;
+        this.tapFinger = e.pointerId;
+        return;
+      }
+      this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, at: e.timeStamp, moved: false };
     });
     surface.addEventListener('pointermove', (e) => {
       const k = this.stick;
-      if (k?.id !== e.pointerId) return;
-      // Browsers merge fast moves into one event; replay each so a quick flick
-      // out and back still drags the stick.
-      const points = e.getCoalescedEvents?.() ?? [];
-      for (const p of points.length ? points : [e]) {
-        k.dx = p.clientX - k.x;
-        k.dy = p.clientY - k.y;
-        // Past its reach the stick is dragged along behind the thumb.
-        const over = Math.hypot(k.dx, k.dy) / Math.max(config.stickReach, config.stickDead + 4);
-        if (over > 1) {
-          k.x += k.dx * (1 - 1 / over);
-          k.y += k.dy * (1 - 1 / over);
-          k.dx /= over;
-          k.dy /= over;
-        }
-      }
+      if (!k || k.id !== e.pointerId) return;
+      k.dx = e.clientX - k.x;
+      k.dy = e.clientY - k.y;
+      if (Math.hypot(k.dx, k.dy) >= config.stickDead) k.moved = true;
     });
-    this.steer = () => (this.stick && Math.abs(this.stick.dx) >= config.stickDead ? Math.sign(this.stick.dx) : 0);
-    for (const b of grabButtons) {
-      b.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!this.enabled) return;
-        capture(b, e.pointerId);
-        this.held.set(e.pointerId, b.dataset.grab);
-      });
-    }
     for (const type of ['pointerup', 'pointercancel']) {
       window.addEventListener(type, (e) => {
-        this.held.delete(e.pointerId);
-        if (this.stick?.id === e.pointerId) this.stick = null;
+        if (this.tapFinger === e.pointerId) this.tapFinger = null;
+        const k = this.stick;
+        if (!k || k.id !== e.pointerId) return;
+        if (type === 'pointerup' && this.airborne && !k.moved && e.timeStamp - k.at < TAP_TIME) this.taps++;
+        Object.assign(k, { id: null, dx: 0, dy: 0 });
       });
     }
     window.addEventListener('blur', () => this.clear());
@@ -64,11 +56,36 @@ export class Input {
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
   }
 
-  clear() { this.held.clear(); this.stick = null; }
+  /** Forget held keys, fingers and taps, but leave the stick where it is. */
+  clear() {
+    this.held.clear();
+    if (this.stick) Object.assign(this.stick, { id: null, dx: 0, dy: 0 });
+    this.reset();
+  }
 
-  read() {
-    let dir = this.steer(), grab = null;
+  reset() {
+    this.airborne = false;
+    this.taps = 0; // not yet turned into grabs
+    this.count = 0; // grabs so far this jump
+    this.tapFinger = null; // a second finger still down keeps its grab
+    this.tapGrab = null;
+    this.tapUntil = 0;
+  }
+
+  read(sim) {
+    const k = this.stick;
+    let dir = k && Math.abs(k.dx) >= this.config.stickDead ? Math.sign(k.dx) : 0, grab = null;
     for (const v of this.held.values()) typeof v === 'number' ? (dir = v) : (grab = v);
-    return { dir, grab };
+
+    if (sim.mode !== 'air') this.reset();
+    else {
+      this.airborne = true;
+      for (; this.taps > 0; this.taps--) {
+        this.tapGrab = GRABS[this.count++ % GRABS.length];
+        this.tapUntil = sim.t + this.config.grabTime;
+      }
+      if (sim.t > this.tapUntil && this.tapFinger === null) this.tapGrab = null;
+    }
+    return { dir, grab: grab || this.tapGrab };
   }
 }

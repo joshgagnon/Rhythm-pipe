@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Rhythm pipe</title>
-<meta name="claude:search" content="A pixel-art snowboard half pipe game for phones and keyboards. Touch anywhere for a floating stick, steer left and right in rhythm to build speed, let go at the lip to jump, then spin and grab for points before landing. 3D snow pipe with 2D sprites under a bright alpine sky, with a tuning panel for the physics. Also: halfpipe, snowboarding, arcade trick game.">
+<meta name="claude:search" content="A pixel-art snowboard half pipe game for phones and keyboards. Touch anywhere for a floating stick, steer left and right in rhythm to build speed, let go at the lip to jump, then slide to spin and tap to grab for points before landing. 3D snow pipe with 2D sprites under a bright alpine sky, with a tuning panel for the physics. Also: halfpipe, snowboarding, arcade trick game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+10&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +12,7 @@
 <canvas id="view" aria-label="Snowboard half pipe"></canvas>
 
 <div id="touch"></div>
-<div id="stick"><i></i></div>
-
-<div id="grabs">
-  <button data-grab="indy">Indy</button>
-  <button data-grab="melon">Melon</button>
-  <button data-grab="method">Method</button>
-</div>
+<div id="stick" hidden><i></i></div>
 
 <header id="hud">
   <div id="progress"><i></i></div>
@@ -34,7 +28,7 @@
 
 <section class="panel" id="start">
   <h1>Rhythm pipe</h1>
-  <p id="how">Touch anywhere and slide towards the wall ahead. Slide back the other way at the top. When the lip glows, let go to jump.</p>
+  <p id="how">Touch anywhere and slide towards the wall ahead. Slide back the other way at the top. When the lip glows, let go to jump. In the air, slide to spin and tap to grab.</p>
   <button class="main" id="play">Drop in</button>
   <p id="bestLine"></p>
 </section>
