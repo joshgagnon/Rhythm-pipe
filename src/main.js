@@ -255,7 +255,7 @@ $('tellCopy').onclick = async () => {
   setTimeout(() => { $('tellCopy').textContent = 'Copy feedback'; }, 4000);
 };
 $('version').textContent = playtest;
-if (playtest) $('tuning').remove();
+$('tuning').hidden = Boolean(playtest);
 
 $('play').onclick = $('again').onclick = $('restart').onclick = ride;
 $('pause').onclick = pause;
@@ -290,7 +290,7 @@ function showCue() {
 showCue();
 
 // ---- Tune panel
-const refreshers = playtest ? [] : TUNABLES.map(([key, label, min, max, step]) => {
+const refreshers = TUNABLES.map(([key, label, min, max, step]) => {
   const row = document.createElement('label'), out = document.createElement('output'), slider = document.createElement('input');
   Object.assign(slider, { type: 'range', id: `tune-${key}`, min, max, step });
   row.append(label, out, slider);

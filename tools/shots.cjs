@@ -15,7 +15,7 @@ const dir = process.argv[2] || 'export';
     await page.screenshot({ path: `${dir}/${name}.png` });
     await page.evaluate(() => window.still?.(false));
   };
-  await page.goto('http://localhost:8080/?debug');
+  await page.goto(process.env.GAME || 'http://localhost:8080/?debug');
   await page.waitForTimeout(500);
   await shot('1-title');
   if (await page.locator('#play').isHidden()) throw new Error(`Renderer failed: ${await page.evaluate(() => import('./src/renderer.js').then((m) => { new m.Renderer(document.createElement('canvas')); }).catch((e) => e.message))}`);

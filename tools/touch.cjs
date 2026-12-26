@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 (async () => {
   const browser = await chromium.launch();
   const page = await (await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined })).newPage();
-  await page.goto('http://localhost:8080/?debug');
+  await page.goto(process.env.GAME || 'http://localhost:8080/?debug');
   if (await page.locator('#play').isHidden()) throw new Error(`Renderer failed: ${await page.evaluate(() => import('./src/renderer.js').then((m) => { new m.Renderer(document.createElement('canvas')); }).catch((e) => e.message))}`);
   // Input only: software rendering is slow enough to turn taps into holds.
   await page.evaluate(() => { game.renderer.draw = () => {}; });
