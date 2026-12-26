@@ -1,0 +1,220 @@
+// Pixel sprites, generated in code. The rider is a small 3D figure rasterised
+// at 16 headings per pose, so every spin frame stays consistent. No DOM here:
+// output is a plain RGBA buffer (tools/export-sprites.js writes it as a PNG).
+export const CELL = 48;
+export const YAWS = 16;
+export const POSES = ['ride', 'crouch', 'air', 'indy', 'melon', 'method', 'bail'];
+export const FOOT_Y = 41; // row of the board's base within a cell
+
+// Extra sprites sit on rows under the rider: [column, row, width, height] in pixels.
+const PROP_Y = POSES.length * CELL;
+export const PROPS = {
+  pine: [0, PROP_Y, 48, 80],
+  pine2: [48, PROP_Y, 48, 80],
+  flag: [96, PROP_Y, 24, 48],
+  fan: [120, PROP_Y, 24, 36],
+  fan2: [144, PROP_Y, 24, 36],
+  banner: [176, PROP_Y, 224, 40],
+  post: [408, PROP_Y, 12, 80],
+};
+export const ATLAS_W = CELL * YAWS;
+export const ATLAS_H = PROP_Y + 80;
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+// Each material: shadow, base, light
+const MATERIALS = {
+  jacket: ['#a82323', '#f0452b', '#ff8052'],
+  sleeve: ['#8f1c22', '#dc3a28', '#ff7348'],
+  pants: ['#141d3a', '#22305c', '#3a4d85'],
+  boot: ['#1a1a24', '#34343f', '#5b5b68'],
+  glove: ['#1a1a24', '#2c2c38', '#4a4a58'],
+  beanie: ['#c98a12', '#ffcf33', '#fff08a'],
+  face: ['#b06a48', '#e8a47c', '#ffcaa3'],
+  goggle: ['#0f5c78', '#22b3d6', '#b8f4ff'],
+  board: ['#8d1457', '#ff2e88', '#ff86bb'],
+  tip: ['#b8c4d8', '#ffffff', '#ffffff'],
+};
+for (const k in MATERIALS) MATERIALS[k] = MATERIALS[k].map(hex);
+const INK = hex('#0f1a33');
+
+function skeleton(pose) {
+  // Local axes: x to the nose, y up, z out over the toe edge.
+  const crouch = { ride: 0.35, crouch: 0.95, air: 0.75, indy: 1.1, melon: 1.1, method: 0.7, bail: 0.2 }[pose];
+  const lean = pose === 'method' ? -4 : 2 + crouch * 2;
+  const lift = pose === 'method' ? -5 : 0;
+  const hip = [0, 14.5 - crouch * 5.5, -1.5 - crouch * 2];
+  const chest = [1, hip[1] + 9 - crouch, hip[2] + lean + 1];
+  const head = [2, chest[1] + 7, chest[2] + (pose === 'method' ? 0 : 1)];
+  const hands = {
+    ride: [[12, chest[1] - 3, 3], [-11, chest[1] - 2, 1]],
+    crouch: [[10, chest[1] - 6, 6], [-11, chest[1] - 1, -3]],
+    air: [[13, chest[1] + 2, 1], [-13, chest[1] + 3, 0]],
+    indy: [[12, chest[1] + 8, -2], [-1, 1, 5]],
+    melon: [[2, 1, -6], [-13, chest[1] + 7, 0]],
+    method: [[5, 2, -9], [-12, chest[1] + 9, 2]],
+    bail: [[12, chest[1] + 9, 3], [-12, chest[1] + 7, -3]],
+  }[pose];
+  return { hip, chest, head, hands, lift, crouch };
+}
+
+function rider(put, pose, yaw) {
+  const { hip, chest, head, hands, lift, crouch } = skeleton(pose);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const depth = new Float32Array(CELL * CELL).fill(-99);
+  const mat = new Array(CELL * CELL);
+
+  // Soft-shaded dot; many of them along a line make a limb.
+  const ball = (p, r, m) => {
+    const x = p[0] * cy + p[2] * sy, z = -p[0] * sy + p[2] * cy;
+    const px = CELL / 2 + x, py = FOOT_Y - p[1] + z * 0.28;
+    for (let j = Math.floor(py - r); j <= py + r; j++) {
+      for (let i = Math.floor(px - r); i <= px + r; i++) {
+        const dx = i + 0.5 - px, dy = j + 0.5 - py, q = r * r - dx * dx - dy * dy;
+        if (q < 0 || i < 1 || j < 1 || i >= CELL - 1 || j >= CELL - 1) continue;
+        const dz = z + Math.sqrt(q), k = j * CELL + i;
+        if (dz <= depth[k]) continue;
+        depth[k] = dz;
+        const lit = (-dx * 0.65 - dy * 0.75 + Math.sqrt(q) * 0.25) / r;
+        mat[k] = MATERIALS[m][lit > 0.55 ? 2 : lit < -0.2 ? 0 : 1];
+      }
+    }
+  };
+  const limb = (a, b, r0, r1, m) => {
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      ball(a.map((v, n) => v + (b[n] - v) * t), r0 + (r1 - r0) * t, m);
+    }
+  };
+
+  const footZ = pose === 'method' ? -4 : 0;
+  for (let x = -15; x <= 15; x += 0.5) {
+    const end = Math.max(0, Math.abs(x) - 12);
+    const w = 2.6 - end * 0.35;
+    for (let z = -w; z <= w; z += 0.6) {
+      ball([x, end * 0.6 - lift * 0.6, z + footZ], 0.95, Math.abs(x) > 11 ? 'tip' : 'board');
+    }
+  }
+  for (const side of [1, -1]) {
+    const foot = [side * 6.5, 2.4 - lift * 0.6, footZ];
+    const knee = [side * (6 + crouch * 2), (foot[1] + hip[1]) / 2 + 1.5, 2.5 + crouch * 2.5 + footZ / 2];
+    limb([foot[0], foot[1], foot[2] - 0.5], [foot[0], foot[1], foot[2] + 1.8], 2, 1.8, 'boot');
+    limb(foot, knee, 2.1, 2.5, 'pants');
+    limb(knee, [side * 2, hip[1], hip[2]], 2.6, 3, 'pants');
+    const shoulder = [chest[0] + side * 3.6, chest[1] + 1.5, chest[2]];
+    const hand = hands[side === 1 ? 0 : 1];
+    const elbow = shoulder.map((v, n) => (v + hand[n]) / 2 + (n === 1 ? -1.2 : 0));
+    limb(shoulder, elbow, 2.2, 2, 'sleeve');
+    limb(elbow, hand, 2, 1.6, 'sleeve');
+    ball(hand, 1.9, 'glove');
+  }
+  limb(hip, chest, 3.7, 4.3, 'jacket');
+  ball(head, 3.7, 'face');
+  ball([head[0] - 0.3, head[1] + 1.4, head[2] - 0.7], 4, 'beanie');
+  ball([head[0] - 0.3, head[1] + 5.6, head[2] - 0.7], 1.5, 'tip');
+  for (let a = -0.9; a <= 0.9; a += 0.3) {
+    ball([head[0] + Math.cos(a) * 2.9, head[1] - 0.2, head[2] + 0.8 + Math.sin(a) * 2.9], 1.4, 'goggle');
+  }
+
+  const solid = (i, j) => i >= 0 && j >= 0 && i < CELL && j < CELL && mat[j * CELL + i];
+  for (let j = 0; j < CELL; j++) for (let i = 0; i < CELL; i++) {
+    const m = mat[j * CELL + i];
+    if (m) put(i, j, m);
+    else if (solid(i - 1, j) || solid(i + 1, j) || solid(i, j - 1) || solid(i, j + 1)) put(i, j, INK);
+  }
+}
+
+function pine(put, w, h, seed) {
+  const cx = w / 2, green = ['#0e3b43', '#17585a', '#2a7f78', '#ffffff', '#c5e6f2'].map(hex);
+  let n = seed;
+  const rnd = () => ((n = (n * 16807) % 2147483647) / 2147483647);
+  for (let y = h - 8; y < h; y++) for (let x = cx - 2; x < cx + 2; x++) put(x, y, hex(x < cx ? '#6b4433' : '#432a26'));
+  const tiers = 6;
+  for (let t = tiers - 1; t >= 0; t--) {
+    const top = 2 + t * (h - 14) / tiers * 0.95, len = (h - 14) / tiers * 1.75, base = 5 + t * 3.1;
+    for (let y = 0; y < len; y++) {
+      const half = (y / len) * base + 1 + rnd() * 1.4;
+      for (let x = -half; x <= half; x++) {
+        const f = x / half, snow = y < len * 0.45 + rnd() * 3 - Math.abs(f) * 2;
+        const c = snow ? (f < 0.25 ? 3 : 4) : f < -0.3 ? 2 : f < 0.35 ? 1 : 0;
+        put(Math.round(cx + x), Math.round(top + y), green[c]);
+      }
+    }
+  }
+}
+
+// 5x7 letters, only the ones the banner needs.
+const FONT = {
+  R: '11110100011000111110101001001010001', H: '10001100011000111111100011000110001',
+  Y: '10001100010101000100001000010000100', T: '11111001000010000100001000010000100',
+  M: '10001110111010110101100011000110001', P: '11110100011000111110100001000010000',
+  I: '11111001000010000100001000010011111', E: '11111100001000011110100001000011111',
+};
+
+export function buildAtlas() {
+  const data = new Uint8ClampedArray(ATLAS_W * ATLAS_H * 4);
+  const at = (ox, oy) => (x, y, c) => {
+    const k = ((oy + y) * ATLAS_W + ox + x) * 4;
+    data[k] = c[0]; data[k + 1] = c[1]; data[k + 2] = c[2]; data[k + 3] = 255;
+  };
+  POSES.forEach((pose, row) => {
+    for (let i = 0; i < YAWS; i++) rider(at(i * CELL, row * CELL), pose, (i / YAWS) * Math.PI * 2);
+  });
+  const box = (put, x, y, w, h, c) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, hex(c));
+  };
+  const put = (name) => at(PROPS[name][0], PROPS[name][1]);
+  pine(put('pine'), 48, 80, 11);
+  pine(put('pine2'), 48, 80, 977);
+
+  box(put('flag'), 3, 0, 2, 48, '#22305c');
+  for (let y = 0; y < 14; y++) box(put('flag'), 5, 1 + y, 16 - Math.abs(y - 7), 1, y < 7 ? '#ff5a36' : '#d63a28');
+
+  for (const [name, coat, dark, hat] of [['fan', '#22b3d6', '#147a9c', '#ff2e88'], ['fan2', '#ffcf33', '#cf9414', '#22305c']]) {
+    const p = put(name);
+    box(p, 8, 24, 3, 11, '#22305c'); box(p, 13, 24, 3, 11, '#141d3a');
+    box(p, 7, 12, 10, 13, coat); box(p, 14, 12, 3, 13, dark);
+    box(p, 3, 3, 3, 11, coat); box(p, 18, 5, 3, 10, dark); box(p, 5, 11, 14, 3, coat);
+    box(p, 9, 5, 7, 7, '#e8a47c'); box(p, 8, 2, 9, 5, hat); box(p, 9, 7, 7, 2, '#0f1a33');
+  }
+
+  const b = put('banner');
+  box(b, 0, 0, 224, 40, '#0f1a33'); box(b, 2, 2, 220, 36, '#f0452b'); box(b, 2, 32, 220, 6, '#a82323');
+  [...'RHYTHM PIPE'].forEach((ch, n) => {
+    [...(FONT[ch] || '')].forEach((bit, k) => {
+      if (bit === '1') box(b, 14 + n * 18 + (k % 5) * 3, 6 + Math.floor(k / 5) * 3, 3, 3, '#ffffff');
+    });
+  });
+  box(put('post'), 0, 0, 12, 80, '#0f1a33');
+  for (let y = 0; y < 80; y++) box(put('post'), 2, y, 8, 1, y % 16 < 8 ? '#ffffff' : '#f0452b');
+  return { data, width: ATLAS_W, height: ATLAS_H };
+}
+
+/** Mountain panorama, tiles horizontally. Transparent above the peaks. */
+export function buildMountains() {
+  const width = 512, height = 96, data = new Uint8ClampedArray(width * height * 4);
+  let n = 4242;
+  const rnd = () => ((n = (n * 16807) % 2147483647) / 2147483647);
+  const layers = [
+    { count: 9, h: [48, 88], lit: '#eaf7fc', dark: '#a5d3e8', rock: '#8fc0da' },
+    { count: 11, h: [24, 52], lit: '#ffffff', dark: '#6fb0d4', rock: '#4787b3' },
+  ];
+  for (const L of layers) {
+    const [lit, dark, rock] = [L.lit, L.dark, L.rock].map(hex);
+    for (let i = 0; i < L.count; i++) {
+      const cx = ((i + rnd() * 0.6) / L.count) * width, h = L.h[0] + rnd() * (L.h[1] - L.h[0]);
+      let left = 0, right = 0, ridge = 0;
+      for (let y = 0; y < h; y++) {
+        left += 0.5 + rnd(); right += 0.5 + rnd(); ridge += rnd() * 1.6 - 0.75;
+        ridge = Math.max(-left * 0.7, Math.min(right * 0.7, ridge));
+        for (let x = -Math.round(left); x <= right; x++) {
+          const cell = Math.sin(Math.floor((x + y) / 4) * 12.9 + Math.floor((y - x) / 9) * 78.2 + i) * 43758.5;
+          const streak = y > h * 0.22 && cell - Math.floor(cell) > 0.9 - (y / h) * 0.2;
+          const c = x < ridge ? (streak ? dark : lit) : streak ? rock : dark;
+          const k = ((Math.floor(height - h) + y) * width + ((Math.round(cx) + x + width) % width)) * 4;
+          data[k] = c[0]; data[k + 1] = c[1]; data[k + 2] = c[2]; data[k + 3] = 255;
+        }
+      }
+    }
+  }
+  return { data, width, height };
+}

@@ -1,0 +1,46 @@
+# Rhythm pipe
+
+A mobile-first snowboard half pipe game with 3D snow and 2D pixel sprites. This is the WebGL2 and plain JavaScript prototype; the plan is to port it to Godot once the feel is right.
+
+There is no build step and there are no dependencies.
+
+```
+npm start              # http://localhost:8080
+npm test               # simulation tests, played by scripted bots
+node tools/tune.js     # how a run goes for players of different skill
+```
+
+## How to play
+
+| | Touch | Keyboard |
+|---|---|---|
+| Push left or right | Hold that half of the screen | Arrow keys, or A and D |
+| Jump | Let go as you reach the lip | Same |
+| Spin, in the air | Hold a side | Same |
+| Grab, in the air | Hold Indy, Melon or Method | J, K, L |
+| Pause | Button | P or Esc |
+
+1. **Pump.** Hold the side you are riding towards and switch sides as you turn at the top of the wall. Well-timed switches add speed.
+2. **Pop.** Past the Jump mark on the gauge you have enough speed to leave the pipe. Hold up the wall and let go just before the lip. Hold on too long and you tap the lip and drop back in.
+3. **Trick.** Spin and grab, then let go so the board lines up before you land.
+
+The ring around the rider closes on the moment to act: white for a switch, orange then yellow for a jump.
+
+## Code
+
+| File | Job | In Godot |
+|---|---|---|
+| `src/config.js` | Every gameplay number | A `Resource` |
+| `src/sim.js` | The whole game: physics, timing, tricks, score | `_physics_process` at 120 Hz |
+| `src/view.js` | Pose, camera, props, particles, timing ring | Scene nodes, `Sprite3D` |
+| `src/renderer.js` | WebGL2 pipe, sprites, pixel upscale | `MeshInstance3D` and a low-resolution `SubViewport` |
+| `src/sprites.js` | Generates the pixel art | Import the PNGs from `tools/export-sprites.js` |
+| `src/input.js`, `src/audio.js`, `src/main.js` | Controls, synth, screens | Input map, audio players, UI |
+
+`sim.js` has no rendering, DOM or clock. It takes `{ dir, grab }`, advances one fixed step and emits events, so the bots in `test/bots.js` can check a port against it.
+
+## Tuning
+
+Pause and open **Tune the physics** to change values while playing. They are saved on that device. **Copy values** copies only what you changed, ready to put in `src/config.js`.
+
+`tools/shots.cjs` and `tools/touch.cjs` check the page in a phone-sized browser. They need Playwright.

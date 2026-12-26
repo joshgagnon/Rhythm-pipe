@@ -1,0 +1,92 @@
+:root { color-scheme: light; --ink: #0f1a33; --snow: #fff; --red: #f0452b; --red-dark: #a82323; --yellow: #ffcf33; --ice: #dff3fb; }
+* { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  margin: 0; overflow: hidden; background: #1a8fcc; color: var(--ink);
+  font: 400 22px/1.25 'Jersey 10', ui-monospace, monospace;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none;
+}
+[hidden] { display: none !important; }
+canvas, #touch { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+svg { width: 60%; fill: currentColor; shape-rendering: crispEdges; display: block; margin: auto; }
+
+button {
+  font: inherit; color: var(--ink); background: var(--snow); min-height: 48px; padding: 8px 16px;
+  border: 3px solid var(--ink); border-radius: 0; box-shadow: 0 4px 0 var(--ink); cursor: pointer; touch-action: manipulation;
+}
+button:active, button.on { transform: translateY(4px); box-shadow: none; }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+button.main { background: var(--red); color: var(--snow); font-size: 32px; min-height: 60px; font-weight: 400; }
+.row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
+
+.pad {
+  position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); width: min(27vw, 116px); aspect-ratio: 1;
+  display: grid; background: #0f1a3366; color: var(--snow); border: 3px solid var(--ink); pointer-events: none;
+}
+#padLeft { left: 16px; } #padRight { right: 16px; }
+.pad.on { background: var(--red); transform: translateY(3px); }
+
+#grabs {
+  position: fixed; left: 16px; right: 16px; bottom: calc(max(24px, env(safe-area-inset-bottom)) + min(27vw, 116px) + 16px);
+  display: flex; gap: 10px; max-width: 520px; margin: auto; opacity: 0; pointer-events: none; transition: opacity .1s;
+}
+#grabs button { flex: 1; min-height: 60px; padding: 4px; background: var(--yellow); touch-action: none; }
+.air #grabs { opacity: 1; pointer-events: auto; }
+#grabs button.on { background: var(--snow); }
+
+#hud { position: fixed; inset: 0 0 auto; padding: 0 16px; pointer-events: none; }
+#hud button { pointer-events: auto; width: 48px; padding: 0; }
+#hud > .row { margin-top: 10px; }
+#progress { margin: 0 -16px; height: 8px; background: var(--ink); }
+#progress i { display: block; height: 100%; background: var(--yellow); transform-origin: left; transform: scaleX(0); }
+#score { font-size: 50px; font-weight: 400; line-height: 1; color: var(--snow); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
+#flow { margin-left: 10px; padding: 1px 8px; background: var(--ink); color: var(--yellow); vertical-align: 6px; }
+#flow:empty { display: none; }
+#gauge { position: relative; width: min(48vw, 220px); height: 16px; margin-top: 6px; border: 3px solid var(--ink); background: #0f1a3366; }
+#gauge i { display: block; height: 100%; background: var(--snow); transform-origin: left; transform: scaleX(0); }
+#gauge.ready i { background: var(--yellow); }
+#gauge b { position: absolute; left: 50%; top: -3px; height: 16px; border-left: 3px solid var(--ink); padding: 14px 0 0 0; font-size: 18px; font-weight: 400; translate: -1px 0; text-indent: -16px; }
+
+#callout { position: fixed; inset: 21% 8px auto; text-align: center; pointer-events: none; }
+#callout div { position: absolute; inset: 0 0 auto; animation: pop 1.3s steps(16) forwards; }
+#callout strong, #callout span { display: block; font-size: 46px; line-height: 1; font-weight: 400; color: var(--snow); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
+#callout span { font-size: 32px; color: var(--yellow); }
+#callout .bad strong { color: #ff8052; }
+#callout .small strong { font-size: 32px; }
+@keyframes pop { 0% { transform: scale(.7); } 12% { transform: scale(1.1); } 20%, 70% { transform: none; opacity: 1; } 100% { transform: translateY(-24px); opacity: 0; } }
+#hint {
+  position: fixed; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 8px 14px;
+  bottom: calc(max(24px, env(safe-area-inset-bottom)) + min(27vw, 116px) + 92px);
+  background: var(--ink); color: var(--snow); text-align: center; pointer-events: none;
+}
+#hint:empty, .idle #hint, .idle #hud, .idle .pad, .idle #grabs, .idle #callout { display: none; }
+
+.panel {
+  position: fixed; inset: auto 0 0; max-height: 100%; overflow: auto; touch-action: pan-y; padding: 22px max(20px, calc(50% - 220px)) max(24px, env(safe-area-inset-bottom));
+  /* Not quite opaque on purpose: Chromium culls the canvas behind an opaque panel
+     upside down, which blanks the top of the screen. */
+  background: rgb(255 255 255 / .985); border-top: 6px solid var(--ink); display: grid; gap: 14px;
+}
+.panel p { margin: 0; }
+.panel .row > * { flex: 1; }
+h1, h2 { margin: 0; line-height: 1; font-weight: 400; }
+h1 { font-size: clamp(56px, 17vw, 84px); color: var(--red); }
+h2 { font-size: 44px; }
+#total { font-size: 80px; line-height: 1; font-weight: 400; color: var(--red); }
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
+dd { margin: 0; text-align: right; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+#sliders { display: grid; gap: 10px; margin-bottom: 16px; }
+#sliders label { display: grid; grid-template-columns: 1fr auto; }
+#sliders input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; accent-color: var(--red); }
+#sliders .changed output { color: var(--red); font-weight: 400; }
+textarea { width: 100%; margin-top: 14px; font: 16px/1.4 ui-monospace, monospace; border: 3px solid var(--ink); user-select: text; -webkit-user-select: text; }
+
+@media (max-height: 520px) {
+  .pad { width: 88px; }
+  #grabs { left: 130px; right: 130px; bottom: 24px; }
+  #hint { bottom: 100px; }
+  #callout { top: 8%; }
+  .panel { gap: 8px; padding-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { #callout div { animation-timing-function: step-end; } }

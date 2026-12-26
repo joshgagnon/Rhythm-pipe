@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Rhythm pipe</title>
+<meta name="claude:search" content="A pixel-art snowboard half pipe game for phones and keyboards. Steer left and right in rhythm to build speed, let go at the lip to jump, then spin and grab for points before landing. 3D snow pipe with 2D sprites under a bright alpine sky, with a tuning panel for the physics. Also: halfpipe, snowboarding, arcade trick game.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+10&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Snowboard half pipe"></canvas>
+
+<div id="touch">
+  <div class="pad" id="padLeft"><svg viewBox="0 0 9 9"><path d="M5 1h2v7H5V7H4V6H3V5H2V4h1V3h1V2h1z"/></svg></div>
+  <div class="pad" id="padRight"><svg viewBox="0 0 9 9"><path d="M4 1H2v7h2V7h1V6h1V5h1V4H6V3H5V2H4z"/></svg></div>
+</div>
+
+<div id="grabs">
+  <button data-grab="indy">Indy</button>
+  <button data-grab="melon">Melon</button>
+  <button data-grab="method">Method</button>
+</div>
+
+<header id="hud">
+  <div id="progress"><i></i></div>
+  <div class="row">
+    <div><output id="score">0</output><span id="flow"></span></div>
+    <button id="pause" aria-label="Pause"><svg viewBox="0 0 9 9"><path d="M2 1h2v7H2zM5 1h2v7H5z"/></svg></button>
+  </div>
+  <div id="gauge"><i></i><b>Jump</b></div>
+</header>
+
+<div id="callout" aria-live="polite"></div>
+<p id="hint"></p>
+
+<section class="panel" id="start">
+  <h1>Rhythm pipe</h1>
+  <p id="how">Hold the side you are riding towards. Switch sides at the top of each wall. When the lip glows, let go to jump.</p>
+  <button class="main" id="play">Drop in</button>
+  <p id="bestLine"></p>
+</section>
+
+<section class="panel" id="menu" hidden>
+  <h2>Paused</h2>
+  <button class="main" id="resume">Resume</button>
+  <div class="row"><button id="restart">Restart</button><button id="sound">Sound: on</button></div>
+  <details id="tune">
+    <summary>Tune the physics</summary>
+    <div id="sliders"></div>
+    <div class="row"><button id="copy">Copy values</button><button id="defaults">Reset values</button></div>
+    <textarea id="values" readonly hidden rows="4" aria-label="Changed values"></textarea>
+  </details>
+</section>
+
+<section class="panel" id="results" hidden>
+  <h2>Run complete</h2>
+  <output id="total">0</output>
+  <dl id="stats"></dl>
+  <button class="main" id="again">Ride again</button>
+  <button id="toTune">Tune the physics</button>
+</section>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
