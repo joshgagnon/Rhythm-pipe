@@ -61,7 +61,9 @@ Landings, stars and spectators fill the purple bar. When it is full the run stop
 
 ## Playtests
 
-`node tools/playtest.js 2` puts a copy for testers in `export/playtest`: no tuning tools, its own saves, and its number and commit on the title screen. "Feedback" on the pause and results screens copies what the tester wrote with their stats, device and frame rate, for them to paste in a message. The game sends nothing itself.
+`node tools/playtest.js 2` puts a copy for testers in `export/playtest`: no tuning tools, its own saves, and its number and commit on the title screen. "Feedback" on the pause and results screens puts what the tester wrote together with their stats, device and frame rate, to send from their phone's share menu or paste in a message. The game sends nothing itself.
+
+`sh tools/pages.sh` then puts that copy on the `gh-pages` branch, for GitHub Pages to serve at <https://joshgagnon.github.io/Rhythm-pipe/>.
 
 Check the copy itself before sending it out: serve that folder on another port, then run `tools/touch.cjs` and `tools/shots.cjs` with `GAME='http://localhost:8082/?debug'`.
 

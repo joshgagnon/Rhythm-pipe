@@ -285,6 +285,12 @@ for (const id of ['tellPause', 'tellResults']) $(id).onclick = () => { cameFrom 
 $('tellBack').onclick = () => show(cameFrom);
 $('thoughts').value = store.get('thoughts', '');
 $('thoughts').oninput = () => store.set('thoughts', $('thoughts').value);
+// Phones can hand the text straight to a messaging app. Where that is missing or refused, copy it.
+$('tellShare').hidden = !navigator.share;
+$('tellCopy').classList.toggle('main', !navigator.share);
+$('tellShare').onclick = async () => {
+  try { await navigator.share({ text: report() }); } catch (error) { if (error.name !== 'AbortError') $('tellCopy').click(); }
+};
 $('tellCopy').onclick = async () => {
   const text = report();
   let copied = true;
