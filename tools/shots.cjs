@@ -14,11 +14,11 @@ const dir = process.argv[2] || 'export';
   await shot('1-title');
   if (await page.locator('#play').isHidden()) throw new Error(`Renderer failed: ${await page.evaluate(() => import('./src/renderer.js').then((m) => { new m.Renderer(document.createElement('canvas')); }).catch((e) => e.message))}`);
   await page.tap('#play');
-  await page.evaluate(() => { game.sim.c.runLength = 200; });
+  await page.evaluate(() => { game.sim.c.runLength = 340; });
   await page.waitForTimeout(300);
   await shot('1b-ready');
   await page.evaluate(() => { game.renderer.pace = () => {}; }); // full resolution, however slow
-  // Real key events, timed by the same prediction the ring uses.
+  // Real key events, timed by the same prediction the meter uses.
   await page.evaluate(() => {
     let held = 0;
     const key = (d, type) => d && window.dispatchEvent(new KeyboardEvent(type, { code: d < 0 ? 'ArrowLeft' : 'ArrowRight' }));
