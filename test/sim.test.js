@@ -191,6 +191,32 @@ test('letting go just after touching the lip can still be perfect', () => {
   assert.deepEqual([late(2), late(6), late(11)], ['perfect', 'good', 'late']);
 });
 
+test('letting go on time leaves the snow that very step', () => {
+  for (const early of [0.02, 0.1]) {
+    const sim = new Sim({ ...DEFAULTS });
+    sim.v = 20;
+    run(sim, { dir: 1, grab: null }, (s) => s.predict()?.lip && s.predict().t <= early);
+    const y = Math.abs(sim.s) - lipS(sim.c), { speed } = sim.predict();
+    sim.step({ dir: 0, grab: null });
+    assert.equal(sim.mode, 'air');
+    assert.ok(sim.h > y && sim.h < y + 0.4, 'no jump in position');
+    // A little less than holding on would give, as letting go also stops the push.
+    const share = sim.launchV / speed / (early < 0.05 ? DEFAULTS.popPerfectMul : DEFAULTS.popGoodMul);
+    assert.ok(share <= 1 && share > 0.85, `kept ${share}`);
+  }
+});
+
+test('holding on at the lip never freezes or snaps the rider', () => {
+  const sim = new Sim({ ...DEFAULTS });
+  sim.v = 20;
+  run(sim, { dir: 1, grab: null }, (s) => s.mode === 'stall');
+  const heights = [];
+  run(sim, { dir: 1, grab: null }, (s) => { heights.push(s.h); return s.mode !== 'stall'; });
+  assert.ok(Math.max(...heights) > 0.1);
+  for (let i = 1; i < heights.length; i++) assert.ok(Math.abs(heights[i] - heights[i - 1]) < 0.15);
+  assert.ok(heights.at(-1) < 0.1);
+});
+
 test('stars need height, and are only kept by landing', () => {
   const low = airborne(6);
   run(low, { dir: 0, grab: null }, (s) => s.mode !== 'air');

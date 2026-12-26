@@ -208,7 +208,7 @@ function hud(state) {
   const k = input.stick;
   $('stick').hidden = !k;
   if (k) {
-    const pull = Math.min(1, config.stickReach / (Math.hypot(k.dx, k.dy) || 1));
+    const pull = Math.min(1, 40 / (Math.hypot(k.dx, k.dy) || 1));
     $('stick').style.transform = `translate(${k.x}px, ${k.y}px)`;
     $('stick').firstChild.style.transform = `translate(${k.dx * pull}px, ${k.dy * pull}px)`;
     $('stick').classList.toggle('held', k.id !== null);
@@ -233,7 +233,7 @@ function autopilot() {
 }
 
 // ---- Loop: fixed simulation steps, one draw per frame
-let last = 0, owed = 0;
+let last = 0, owed = 0, lastDir = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0);
   last = now;
@@ -241,10 +241,12 @@ function frame(now) {
   renderer.cam.lift = screen === 'demo' ? Math.min(0.35, $('start').offsetHeight / innerHeight / 2) : 0;
   if (screen === 'play' || screen === 'demo') {
     const demo = screen === 'demo';
-    const state = input.read(sim);
+    const state = input.read(sim), { dir } = state;
     if (waiting && state.dir) waiting = false;
     if (!demo && waiting) owed = 0;
     else for (owed += dt; owed >= STEP; owed -= STEP) {
+      // Steering changed part-way through this frame: steps before then keep the old way.
+      state.dir = now - owed * 1000 < input.changedAt - STEP * 1000 ? lastDir : dir;
       sim.step(demo ? autopilot() : state);
       for (const e of sim.drainEvents()) {
         view.event(e, sim);
@@ -254,6 +256,7 @@ function frame(now) {
         if (e.type === 'land' && e.name !== 'Straight air' && lessons < 8) store.set('lessons', ++lessons);
       }
     }
+    lastDir = state.dir = dir;
     view.update(sim, dt, renderer.cam);
     if (demo) {
       if (sim.mode === 'done') { sim.reset(); view.reset(); }

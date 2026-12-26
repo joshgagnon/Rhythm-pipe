@@ -297,7 +297,8 @@ function star(put, [light, mid, dark]) {
   }
 }
 
-/** Tiling snow, read as brighter or darker than mid grey. Soft flecks and shovel cuts. */
+/** Tiling snow, read as brighter or darker than mid grey. Red is flecks and shovel cuts,
+ * green is broad lumps and ruts. */
 export const SNOW_SIZE = 128;
 export function buildSnow() {
   const n = SNOW_SIZE, data = new Uint8ClampedArray(n * n * 4).fill(255);
@@ -311,7 +312,11 @@ export function buildSnow() {
   for (let i = 0; i < 70; i++) patch(r(n), r(n), 6 + r(16), 2 + r(5), rnd() < 0.5 ? -0.07 : 0.07);
   for (let i = 0; i < 150; i++) patch(r(n), r(n), 1 + r(4), 1, rnd() < 0.6 ? -0.16 : 0.12);
   for (const y of [0, 64]) for (let x = 0; x < n; x += 8) if (rnd() < 0.85) patch(x, y + r(2), 8, 2, -0.2);
-  shade.forEach((v, i) => { data.fill(128 + Math.max(-0.35, Math.min(0.25, v)) * 127, i * 4, i * 4 + 3); });
+  const bake = (channel) => shade.forEach((v, i) => { data[i * 4 + channel] = 128 + Math.max(-0.35, Math.min(0.25, v)) * 127; });
+  bake(0);
+  shade.fill(0);
+  for (let i = 0; i < 26; i++) patch(r(n), r(n), 14 + r(30), 5 + r(9), i % 2 ? -0.09 : 0.09);
+  bake(1);
   return { data, width: n, height: n };
 }
 

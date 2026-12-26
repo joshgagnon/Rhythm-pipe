@@ -5,8 +5,9 @@ export const DEFAULTS = {
   radius: 4,
 
   // Floating stick, in screen pixels
-  stickDead: 12, // slide this far from where you touched to steer
-  stickReach: 40, // how far the knob is drawn moving; steering is on or off
+  stickDead: 12, // slide this far from the middle to steer
+  stickReach: 30, // the middle follows the thumb beyond this, so sliding back responds at once
+  screenDelay: 0.06, // seconds the cue is drawn ahead, to cancel the delay of screen and touch
 
   // Riding
   gravity: 28,
@@ -70,7 +71,8 @@ export const SNOW = {
 export const TUNABLES = [
   ['pump', 'Push strength', 0.5, 10, 0.1],
   ['slowBoost', 'Extra push when slow', 0, 5, 0.1],
-  ['stickDead', 'Stick dead zone', 4, 40, 1],
+  ['screenDelay', 'Screen delay', 0, 0.15, 0.01],
+  ['stickDead', 'Stick dead zone', 4, 25, 1],
   ['grabTime', 'Grab time per tap', 0.2, 1, 0.05],
   ['gravity', 'Pipe gravity', 6, 40, 0.5],
   ['drag', 'Drag', 0, 0.04, 0.0005],

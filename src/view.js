@@ -121,8 +121,8 @@ export class View {
 
   place(sim) {
     const { c } = sim;
-    if (sim.mode === 'air') {
-      const x = c.flatHalf + c.radius - 0.8 - Math.min(sim.h, 3) * 0.2;
+    if (sim.mode === 'air' || sim.mode === 'stall') {
+      const x = c.flatHalf + c.radius - 0.8 - Math.max(0, Math.min(sim.h, 3)) * 0.2;
       return [sim.side * x, c.radius + sim.h];
     }
     const [x, y] = surfaceAt(c, sim.s), a = slopeAt(c, sim.s);
@@ -162,6 +162,8 @@ export class View {
     this.particles = this.particles.filter((p) => p.life > 0).slice(-300);
 
     this.cue = this.findCue(sim);
+    // Shown early by as long as the screen and touch take, so acting on what you see is on time.
+    if (this.cue) this.cue.t -= sim.c.screenDelay;
     if (this.verdict && ((this.verdict.age += dt) > verdictTime(this.verdict.quality) || (this.cue && this.verdict.age > 0.4))) this.verdict = null;
     this.glow = this.cue?.jump ? Math.min(1, 1.1 - this.cue.t / 0.6) : 0;
 
@@ -198,7 +200,7 @@ export class View {
     const side = Math.sign(sim.v) || sim.side;
     // The snow in view, nearest first: how far ahead each section starts, and its look.
     const zones = sim.sections.map(({ from, snow }) => [from - sim.z, snow.kind])
-      .filter(([d], i, all) => d < 200 && (all[i + 1]?.[0] ?? 1e9) > -15).slice(0, 5);
+      .filter(([d], i, all) => d < 200 && (all[i + 1]?.[0] ?? 1e9) > -15).slice(0, 3);
     return {
       config: sim.c, z: sim.z, zones,
       glow: this.glow, glowSide: side, glowColor: this.cue && Math.abs(this.cue.t) <= this.cue.w.perfect ? YELLOW : ORANGE,

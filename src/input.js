@@ -15,7 +15,8 @@ export class Input {
     this.config = config;
     this.held = new Map(); // key code -> -1 | 1 | grab name
     this.enabled = false;
-    this.stick = null; // { id, x, y, dx, dy }; stays where it was placed, id is null once lifted
+    this.stick = null; // { id, x, y, dx, dy }; drawn where it was placed, id is null once lifted
+    this.changedAt = 0; // when the latest steering event happened, in milliseconds
     this.reset();
     const capture = (id) => { try { surface.setPointerCapture(id); } catch { /* finger already gone */ } };
 
@@ -28,12 +29,17 @@ export class Input {
         this.tapFinger = e.pointerId;
         return;
       }
-      this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, at: e.timeStamp, moved: false };
+      this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: e.clientX, dx: 0, dy: 0, at: e.timeStamp, moved: false };
     });
     surface.addEventListener('pointermove', (e) => {
       const k = this.stick;
       if (!k || k.id !== e.pointerId) return;
-      k.dx = e.clientX - k.x;
+      this.changedAt = e.timeStamp;
+      // Past its reach the middle is dragged along, so turning back never has to
+      // retrace a long slide. The drawn stick stays where it was placed.
+      const reach = Math.max(config.stickReach, config.stickDead + 6), x = e.clientX - k.cx;
+      if (Math.abs(x) > reach) k.cx = e.clientX - Math.sign(x) * reach;
+      k.dx = e.clientX - k.cx;
       k.dy = e.clientY - k.y;
       if (Math.hypot(k.dx, k.dy) >= config.stickDead) k.moved = true;
     });
@@ -43,6 +49,7 @@ export class Input {
         const k = this.stick;
         if (!k || k.id !== e.pointerId) return;
         if (type === 'pointerup' && this.airborne && !k.moved && e.timeStamp - k.at < TAP_TIME) this.taps++;
+        this.changedAt = e.timeStamp;
         Object.assign(k, { id: null, dx: 0, dy: 0 });
       });
     }
@@ -51,9 +58,11 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (!this.enabled || !(e.code in KEYS)) return;
       e.preventDefault();
-      if (!e.repeat) this.held.set(e.code, KEYS[e.code]);
+      if (e.repeat) return;
+      this.changedAt = e.timeStamp;
+      this.held.set(e.code, KEYS[e.code]);
     });
-    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('keyup', (e) => { if (this.held.delete(e.code)) this.changedAt = e.timeStamp; });
   }
 
   /** Forget held keys, fingers and taps, but leave the stick where it is. */

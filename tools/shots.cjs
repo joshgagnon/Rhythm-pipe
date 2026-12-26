@@ -8,7 +8,13 @@ const dir = process.argv[2] || 'export';
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  const shot = (name) => page.screenshot({ path: `${dir}/${name}.png` });
+  // Software rendering is far too slow to play in time with, so while playing
+  // the game is drawn only for its picture, held still.
+  const shot = async (name) => {
+    await page.evaluate(() => new Promise((r) => { window.still?.(true); requestAnimationFrame(() => requestAnimationFrame(r)); }));
+    await page.screenshot({ path: `${dir}/${name}.png` });
+    await page.evaluate(() => window.still?.(false));
+  };
   await page.goto('http://localhost:8080/?debug');
   await page.waitForTimeout(500);
   await shot('1-title');
@@ -17,7 +23,17 @@ const dir = process.argv[2] || 'export';
   await page.evaluate(() => { game.sim.c.runLength = 340; });
   await page.waitForTimeout(300);
   await shot('1b-ready');
-  await page.evaluate(() => { game.renderer.pace = () => {}; }); // full resolution, however slow
+  await page.evaluate(() => {
+    const { sim, view, renderer } = game, draw = renderer.draw.bind(renderer), step = sim.step.bind(sim), update = view.update.bind(view);
+    renderer.pace = () => {}; // full resolution, however slow
+    window.still = (on) => {
+      window.frozen = on;
+      renderer.draw = on ? draw : () => {};
+      sim.step = on ? () => {} : step;
+      view.update = on ? () => {} : update;
+    };
+    still(false);
+  });
   // Real key events, timed by the same prediction the meter uses.
   await page.evaluate(() => {
     let held = 0;
@@ -26,6 +42,7 @@ const dir = process.argv[2] || 'export';
     steer(1);
     window.bot = setInterval(() => {
       const { sim } = window.game;
+      if (window.frozen) return;
       if (sim.mode === 'air') return steer(sim.airTime - sim.airT > 0.42 ? -sim.side : 0);
       const n = sim.predict();
       if (n && n.t < 0.03) steer(n.lip ? 0 : -Math.sign(sim.v));

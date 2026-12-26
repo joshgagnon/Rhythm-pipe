@@ -30,6 +30,8 @@ The snow sets how exact perfect has to be, and the bright band shrinks to match:
 
 Jumps higher than about 3 m pull the view back to show a trail of stars. Each is worth more than the last, a perfect jump adds a big one at the top, and they only count if you land.
 
+The timing cue is drawn slightly ahead (`screenDelay`) to cancel the delay of the screen and touch panel, so acting on what you see is on time. Letting go inside the good zone launches on that step, even from just below the lip.
+
 ## Code
 
 | File | Job | In Godot |

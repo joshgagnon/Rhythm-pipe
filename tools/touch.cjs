@@ -22,6 +22,13 @@ const assert = require('node:assert/strict');
   assert.equal((await read()).dir, 0, 'inside the dead zone');
   await move(225);
   assert.equal((await read()).dir, 1);
+  await move(320);
+  assert.equal((await read()).dir, 1);
+  await move(300);
+  assert.equal((await read()).dir, 0, 'after a long slide, a short one back lets go');
+  await move(270);
+  assert.equal((await read()).dir, -1, 'and a little more switches sides');
+  await move(320);
   await page.waitForTimeout(200);
   assert.ok(await page.evaluate(() => game.sim.t > 0), 'sliding starts the run');
   await touch('touchEnd');
@@ -58,6 +65,21 @@ const assert = require('node:assert/strict');
   await touch('touchEnd');
   await frame();
   assert.equal((await read()).dir, 0);
+
+  // Lifting the thumb just before the lip: in the air by the very next frame.
+  await touch('touchStart', [200, 500, 1]);
+  await move(230);
+  const jump = await page.evaluate(() => new Promise((done) => {
+    const { sim, input } = game;
+    sim.reset();
+    Object.assign(sim, { v: 20, dir: 1 });
+    while (!(sim.predict()?.lip && sim.predict().t <= 0.05)) sim.step({ dir: 1, grab: null });
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: input.stick.id }));
+    requestAnimationFrame(() => requestAnimationFrame(() => done([sim.mode, sim.pop])));
+  }));
+  assert.equal(jump[0], 'air');
+  assert.notEqual(jump[1], 'early');
+  await touch('touchEnd');
   console.log('touch ok');
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

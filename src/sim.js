@@ -155,7 +155,13 @@ export class Sim {
     }
     if (!(next.lip ? prev === way && this.dir !== way : this.dir === -way)) return;
     const off = next.t - STEP; // this step has already begun
-    this.emit('act', { jump: next.lip, off, quality: grade(off, this.windows(next.lip, this.z + this.c.forwardSpeed * off)) });
+    const quality = grade(off, this.windows(next.lip, this.z + this.c.forwardSpeed * off));
+    this.emit('act', { jump: next.lip, off, quality });
+    // A well-timed release leaves the snow at once, from just below the lip.
+    if (next.lip && this.dir === 0 && quality !== 'early') {
+      this.side = way;
+      this.launch(quality, Math.abs(this.s) - lipS(this.c), next.speed);
+    }
   }
 
   accel(s, v, dir, z = this.z) {
@@ -197,9 +203,12 @@ export class Sim {
     if (this.dir !== this.side) {
       const off = this.timer - this.c.popLate, quality = grade(off, this.windows(true));
       this.emit('act', { jump: true, off, quality });
-      return this.launch(quality);
+      return this.launch(quality, this.h);
     }
     this.timer -= dt;
+    // Drift just over the lip and back, rather than stopping dead.
+    const since = this.c.popLate - this.timer;
+    this.h = Math.max(0, Math.abs(this.v) * since * (1 - since / this.c.popLate));
     if (this.timer <= 0) {
       this.v = -this.v * this.c.lipTapKeep;
       this.mode = 'ride';
@@ -238,17 +247,20 @@ export class Sim {
     this.emit('pump', { quality, cued: this.cued });
   }
 
-  launch(quality) {
+  /** h: height above the lip to leave from, below zero if short of it. speed: at the lip. */
+  launch(quality, h = 0, speed = Math.abs(this.v)) {
     const { c } = this;
     const mul = { perfect: c.popPerfectMul, good: c.popGoodMul, late: c.popLateMul, early: c.popEarlyMul };
-    this.vy = Math.abs(this.v) * mul[quality];
+    const launchV = speed * mul[quality];
+    // From below the lip, just enough extra to pass it at launch speed.
+    this.vy = Math.sqrt(launchV ** 2 + 2 * c.airGravity * Math.max(0, -h));
     Object.assign(this, {
-      mode: 'air', v: 0, h: 0, airT: 0, maxH: 0, pop: quality,
-      launchV: this.vy, airTime: this.flightTime(this.vy), spin: 0, spinV: 0, grabs: {},
+      mode: 'air', s: this.side * lipS(c), v: 0, h, airT: 0, maxH: 0, pop: quality,
+      launchV, airTime: this.flightTime(this.vy, h), spin: 0, spinV: 0, grabs: {},
     });
     this.layStars();
     if (quality === 'perfect') this.flow++;
-    this.emit('launch', { quality, speed: this.vy });
+    this.emit('launch', { quality, speed: launchV });
   }
 
   /** Gravity in the air: normal going up, eased off around the top, strong coming down. */
@@ -263,7 +275,7 @@ export class Sim {
     const { c } = this;
     this.stars = [];
     this.starsHeld = this.starPoints = 0;
-    let h = 0, { z, vy } = this, next = c.starFrom;
+    let { h, z, vy } = this, next = c.starFrom;
     const add = (y, big) => {
       const points = big ? c.bigStarPoints : c.starPoints * (this.stars.length + 1);
       this.stars.push({ h: y, z, big, points, got: false });
@@ -292,9 +304,9 @@ export class Sim {
     }
   }
 
-  flightTime(vy) {
+  flightTime(vy, h = 0) {
     let t = 0;
-    for (let h = 0; t < 20 && (h > 0 || vy > 0); t += STEP) {
+    for (; t < 20 && (h > 0 || vy > 0); t += STEP) {
       vy -= this.airPull(vy) * STEP;
       h += vy * STEP;
     }
@@ -388,7 +400,7 @@ export class Sim {
     const sign = Math.sign(v), path = [s];
     const found = (t, isLip) => {
       const window = this.windows(isLip, this.z + this.c.forwardSpeed * t).perfect;
-      return { t, lip: isLip, s, from: path[Math.max(0, path.length - 1 - Math.round(window / dt))] };
+      return { t, lip: isLip, s, speed: Math.abs(v), from: path[Math.max(0, path.length - 1 - Math.round(window / dt))] };
     };
     for (let t = dt; t < horizon; t += dt) {
       v += this.accel(s, v, dir, this.z + this.c.forwardSpeed * t) * dt;

@@ -36,21 +36,14 @@ void main() {
 
 const PIPE_FS = `${FRAGMENT}
 in float s, wz, sl, dist, ahead; out vec4 o;
-uniform vec2 zones[5]; // where each stretch of snow starts, and its kind
+// Three stretches of snow: how much of each kind (powder, groomed, choppy, ice),
+// and where the second and third begin.
+uniform vec4 kinds[3];
+uniform vec2 edges;
 uniform float lip, flatHalf, glow, glowSide;
 uniform vec3 glowColor;
 uniform sampler2D tex;
 float line(float d, float w) { float f = fwidth(d); return 1. - smoothstep(w - f, w + f, abs(d)); }
-// Powder, groomed, choppy and ice, from 0 to 1 each.
-vec4 snowKind() {
-  vec4 k = vec4(0., 1., 0., 0.);
-  float edge = ahead + abs(fract(s * .4) - .5) * 1.6, f = max(fwidth(edge), 1e-4);
-  for (int i = 0; i < 5; i++) {
-    vec4 next = vec4(equal(ivec4(int(zones[i].y)), ivec4(0, 1, 2, 3)));
-    k = mix(k, next, clamp((edge - zones[i].x) / f + .5, 0., 1.));
-  }
-  return k;
-}
 void main() {
   vec3 tones[6] = vec3[6](vec3(.255,.53,.745), vec3(.45,.715,.875), vec3(.66,.855,.945), vec3(.845,.95,.985), vec3(1.), vec3(1.));
   float a = abs(s);
@@ -59,11 +52,17 @@ void main() {
   float x = (1.15 + light * 2.6) * 3., f = max(fwidth(x), 1e-4);
   float tone = (floor(x) + smoothstep(1. - min(f * 1.5, 1.), 1., fract(x))) / 3.;
   if (a > lip) tone = s < 0. ? 3.7 : 3.4;
-  vec4 kind = a > lip ? vec4(1., 0., 0., 0.) : snowKind();
+  // One set of derivatives serves everything below: this runs on every pixel of snow.
+  float fs = max(fwidth(s), 1e-5), fa = max(fwidth(ahead), 1e-5);
+  float edge = ahead + abs(fract(s * .4) - .5) * 1.6, fe = fa + fs * .64;
+  vec4 kind = mix(kinds[0], kinds[1], clamp((edge - edges.x) / fe + .5, 0., 1.));
+  kind = mix(kind, kinds[2], clamp((edge - edges.y) / fe + .5, 0., 1.));
+  if (a > lip) kind = vec4(1., 0., 0., 0.);
   vec2 at = vec2(s, wz) / ${TILE.toFixed(6)};
-  float fine = pixelArt(tex, at).r - .5, broad = pixelArt(tex, at * .5 + .3).r - .5;
+  vec2 grain = pixelArt(tex, at).rg - .5;
+  float fine = grain.x, broad = grain.y;
   // Powder is thick and lumpy, groomed is combed, choppy is rutted, ice is polished.
-  float comb = s * 2.4, cw = fwidth(comb), groove = abs(fract(comb) - .5) * 2.;
+  float comb = s * 2.4, cw = fs * 2.4, groove = abs(fract(comb) - .5) * 2.;
   groove = smoothstep(.5 - cw, .5 + cw, groove) * (1. - smoothstep(.25, .7, cw));
   float ruts = smoothstep(.03, .05, broad) - smoothstep(-.05, -.07, broad) * 1.6;
   tone += dot(kind, vec4(.35 + broad * 2.6, fine * 1.4 - groove * .22, fine * 3.4 + ruts * .75 - .2, fine * .5));
@@ -71,10 +70,9 @@ void main() {
   int i = int(tone);
   vec3 c = mix(tones[i], tones[i + 1], tone - float(i));
   // Two broad shines across the ice, gone in the distance where they would shimmer.
-  float shine = fract((s + wz * .5) / ${TILE.toFixed(6)}), sw = max(fwidth(s + wz * .5) / ${TILE.toFixed(6)}, 1e-4);
-  float gloss = smoothstep(.1 - sw, .1 + sw, shine) - smoothstep(.24 - sw, .24 + sw, shine)
-    + smoothstep(.3 - sw, .3 + sw, shine) - smoothstep(.34 - sw, .34 + sw, shine);
-  gloss *= 1. - smoothstep(14., 40., dist);
+  float shine = fract((s + wz * .5) / ${TILE.toFixed(6)}) * ${TILE.toFixed(6)}, sw = fs + fa * .5;
+  float gloss = clamp((.45 - abs(shine - 1.05)) / sw + .5, 0., 1.) + clamp((.12 - abs(shine - 1.95)) / sw + .5, 0., 1.);
+  gloss *= clamp((40. - dist) / 26., 0., 1.);
   c = mix(c, c * vec3(.42, .84, .93) + gloss * .11, kind.w);
   c = mix(c, c * vec3(.87, .89, .95), kind.z);
   c = mix(c, c * vec3(1., .975, .985) + .015, kind.x);
@@ -127,7 +125,9 @@ export class Renderer {
     this.canvas = canvas;
     this.cam = { x: 0, y: 4, shake: 0, wide: 1, lift: 0 };
     this.maxRatio = MAX_RATIO;
-    this.slow = 0;
+    this.frames = this.spent = 0; // since resolution was last judged
+    this.before = null; // what it was like before the last change
+    this.settled = false;
     this.n = 0;
     this.sprites = [];
     this.quads = new Float32Array(FLOATS * 6 * 9000);
@@ -219,12 +219,29 @@ export class Renderer {
     if (this.canvas.height !== this.height) this.canvas.height = this.height;
   }
 
-  /** Lower the resolution a step after about a second below 25 frames per second. */
+  /**
+   * Smooth frames matter more than sharp ones here. Below about 50 frames a second,
+   * try a lower resolution; go back if that was not what held it up (a battery saver, say).
+   */
   pace(dt) {
-    this.slow = dt > 0.04 ? this.slow + dt : Math.max(0, this.slow - dt);
-    if (this.slow < 1 || this.maxRatio <= 1) return;
-    this.maxRatio = Math.max(1, this.maxRatio - 0.5);
-    this.slow = 0;
+    if (this.settled || dt > 0.09) return; // a long gap is a pause, not a slow frame
+    this.frames++;
+    this.spent += dt;
+    if (this.frames < 40) return;
+    const mean = this.spent / this.frames;
+    this.frames = this.spent = 0;
+    if (this.before) {
+      if (mean > this.before.mean * 0.9) {
+        this.maxRatio = this.before.ratio;
+        this.settled = true;
+      }
+      this.before = null;
+    } else if (mean > 0.0205) {
+      const ratio = Math.min(window.devicePixelRatio || 1, this.maxRatio);
+      if (ratio <= 1) { this.settled = true; return; }
+      this.before = { mean, ratio };
+      this.maxRatio = Math.max(1, ratio - 0.5);
+    }
   }
 
   buildPipe(c) {
@@ -349,8 +366,9 @@ export class Renderer {
     gl.uniform1f(u.riderZ, scene.z % (TILE * 4)); // small numbers keep the texture steady
     gl.uniform1f(u.lip, lipS(scene.config));
     gl.uniform1f(u.flatHalf, scene.config.flatHalf);
-    const zones = Array.from({ length: 5 }, (_, i) => scene.zones[i] || [1e6, 1]).flat();
-    gl.uniform2fv(u['zones[0]'], zones.map((v) => Math.max(-1e6, v)));
+    const { zones } = scene, zone = (i) => zones[Math.min(i, zones.length - 1)];
+    gl.uniform4fv(u['kinds[0]'], [0, 1, 2].flatMap((i) => [0, 1, 2, 3].map((k) => Number(zone(i)[1] === k))));
+    gl.uniform2f(u.edges, zones[1]?.[0] ?? 1e6, zones[2]?.[0] ?? 1e6);
     gl.uniform1f(u.glow, scene.glow);
     gl.uniform1f(u.glowSide, scene.glowSide);
     gl.uniform3fv(u.glowColor, scene.glowColor);
