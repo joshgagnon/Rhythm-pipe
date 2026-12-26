@@ -82,7 +82,7 @@ test('how you leave the lip depends on when you let go', () => {
     }, () => sim.mode === 'air').find((e) => e.type === 'launch').quality;
   };
   assert.equal(release(0.03), 'perfect');
-  assert.equal(release(0.11), 'good');
+  assert.equal(release(0.08), 'good');
   assert.equal(release(0.4), 'early');
 });
 
@@ -119,6 +119,28 @@ test('letting go so early that you miss the lip still gets a verdict', () => {
     assert.ok(act?.jump && act.quality === 'early', `at ${v.toFixed(1)}`);
   }
   assert.ok(missed > 0);
+});
+
+test('a switch is timed by letting go, not by reaching the other side', () => {
+  const swing = (cross) => {
+    const sim = new Sim({ ...DEFAULTS });
+    let gone = 0;
+    const events = run(sim, (s) => {
+      const n = s.predict();
+      if (!gone && n && n.t <= s.c.lead) gone = s.t;
+      return { dir: !gone ? 1 : s.t - gone < cross ? 0 : -1, grab: null };
+    }, (s) => s.apexT > 0 && s.t - s.apexT > 0.6);
+    return events.filter((e) => e.type === 'act' || e.type === 'pump').map((e) => `${e.type} ${e.quality}`);
+  };
+  for (const cross of [0, 0.05, 0.12, 0.2]) assert.deepEqual(swing(cross), ['act perfect', 'pump perfect'], `${cross} s to cross`);
+  assert.deepEqual(swing(1), ['act perfect'], 'but never crossing gives no push');
+});
+
+test('timing starts forgiving and tightens with height', () => {
+  const sim = new Sim({ ...DEFAULTS }), first = sim.windows().perfect;
+  const after = (speed) => { const s = airborne(speed); run(s, { dir: 0, grab: null }, (x) => x.mode !== 'air'); return s.windows(0).perfect; };
+  assert.ok(first > after(8) && after(8) > after(16));
+  assert.ok(after(30) >= DEFAULTS.leanest);
 });
 
 test('every wall gets at most one verdict', () => {
@@ -194,7 +216,7 @@ test('perfect is as wide after the moment as before it', () => {
       return { dir: left - s.c.lead <= off ? 0 : 1, grab: null };
     }, (s) => s.mode === 'air').find((e) => e.type === 'act').quality;
   };
-  assert.deepEqual([0.12, 0.03, 0, -0.03, -0.1, -0.16].map(at), ['good', 'perfect', 'perfect', 'perfect', 'good', 'late']);
+  assert.deepEqual([0.09, 0.025, 0, -0.025, -0.09, -0.16].map(at), ['good', 'perfect', 'perfect', 'perfect', 'good', 'late']);
 });
 
 test('the verdict is what the bar showed: its marker never moves back', () => {
@@ -219,7 +241,7 @@ test('the verdict is what the bar showed: its marker never moves back', () => {
 });
 
 test('letting go on time leaves the snow that very step', () => {
-  for (const early of [0.08, 0.16]) {
+  for (const early of [0.08, 0.15]) {
     const sim = new Sim({ ...DEFAULTS });
     sim.v = 20;
     run(sim, { dir: 1, grab: null }, (s) => s.predict()?.lip && s.predict().t <= early);
@@ -270,9 +292,9 @@ test('it takes many good jumps in a row to reach the stars', () => {
     const i = lands.findIndex((e) => e.stars);
     return i < 0 ? 99 : i + 1;
   }).sort((a, b) => a - b);
-  assert.ok(jumps(0)[0] >= 5, 'never quick, even with perfect timing');
-  assert.ok(jumps(0.04)[2] <= 10, 'but good timing gets there');
-  assert.ok(jumps(0.16)[2] > jumps(0.04)[2]);
+  assert.ok(jumps(0)[0] >= 10, 'never quick, even with perfect timing');
+  assert.ok(jumps(0.03)[2] <= 20, 'but good timing gets there');
+  assert.ok(jumps(0.16)[2] > jumps(0.03)[2]);
 });
 
 test('step is fixed', () => assert.equal(STEP, 1 / 120));

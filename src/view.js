@@ -201,9 +201,9 @@ export class View {
     // Just past the turn and not switched yet: still time, but late.
     const since = sim.t - sim.apexT;
     const w = sim.windows(sim.z - c.forwardSpeed * since);
-    if (sim.cued && !sim.pumpUsed && since < w.good - c.lead) return { t: -since - c.lead, w, jump: false, dir: sim.apexDir, s: this.turnS, from: this.turnS };
+    if (sim.cued && !sim.pumpUsed && !sim.answer && since < w.good - c.lead) return { t: -since - c.lead, w, jump: false, dir: sim.apexDir, s: this.turnS, from: this.turnS };
     const next = sim.predict(0.6), way = Math.sign(sim.v);
-    if (!next || sim.dir === -way || (next.lip && sim.dir !== way)) return null;
+    if (!next || sim.dir === -way || ((next.lip || sim.answer) && sim.dir !== way)) return null;
     this.turnS = next.s;
     return { t: next.t - c.lead, w: sim.windows(sim.z + c.forwardSpeed * next.t), jump: next.lip, dir: -way, s: Math.min(lip, Math.abs(next.s)) * way, from: next.from };
   }

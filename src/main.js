@@ -13,7 +13,7 @@ const store = {
 };
 
 // ---- Config: defaults plus whatever was tuned on this device
-const TUNING = 'tuning-2'; // bump when the physics change so much that old values mislead
+const TUNING = 'tuning-3'; // bump when the physics change so much that old values mislead
 const config = { ...DEFAULTS };
 for (const [key, , min, max] of TUNABLES) {
   const saved = store.get(TUNING, {})[key];

@@ -26,9 +26,11 @@ node tools/tune.js     # how a run goes for players of different skill
 
 A timing cue shows the moment to act: purple for a switch, orange for a jump, yellow for now. The default is a meter under the rider: act when the marker reaches the bright band. It stops where you acted and says how you did: perfect, good, early, late or missed. Rings, line and arrow are alternatives in the pause menu (`src/cues.js`).
 
-The snow sets how exact perfect has to be, and the bright band shrinks to match: powder is widest, then groomed, choppy and ice. Each looks different, so you can see it coming. `window` in `src/config.js` scales them all, and is the number for progression to grow.
+The snow sets how exact perfect has to be, and the bright band shrinks to match: powder is widest, then groomed, choppy and ice. Each looks different, so you can see it coming. `window` in `src/config.js` scales them all, and is the number for progression to grow. The first few are wider, and it tightens as your jumps get higher.
 
-Stars hang high above the lip (`starFrom`), out of sight. Good jumps build on each other, and after six or more in a row you climb high enough for the view to pull back and the stars to come out of the haze. Each is worth more than the last, a perfect jump finds a big one at its peak, and they only count if you land.
+A switch is timed by when you let go of the old side, just like a jump, so crossing the stick never counts against you. The push comes when you reach the new side.
+
+Stars hang high above the lip (`starFrom`), out of sight. Good jumps build on each other, and after a dozen or more in a row you climb high enough for the view to pull back and the stars to come out of the haze. Each is worth more than the last, a perfect jump finds a big one at its peak, and they only count if you land.
 
 The bar is exactly what is graded: it stops where the marker was, and nothing on it moves back. The perfect moment sits slightly before the lip (`lead`), and letting go inside the good zone launches on that step, so the jump leaves as you let go.
 

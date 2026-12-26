@@ -60,7 +60,7 @@ export class Sim {
       dir: 0, grab: null,
       side: 1, // wall we last left or are on
       pressT: -9, pressDir: 0, releaseT: -9,
-      apexT: -9, apexDir: 0, pumpUsed: true, cued: false, answer: null,
+      apexT: -9, apexDir: 0, pumpUsed: true, cued: false, answer: null, focus: this.c.easyStart,
       timer: 0,
       h: 0, vy: 0, launchV: 0, airT: 0, airTime: 1, maxH: 0, pop: 'good',
       spin: 0, spinV: 0, grabs: {},
@@ -90,8 +90,9 @@ export class Sim {
 
   /** Seconds either side of the exact moment for each grade, for a wall met at z. */
   windows(z = this.z) {
-    const perfect = this.snowAt(z).window * this.c.window;
-    return { perfect, good: 0.07 + perfect * 1.5 };
+    const { c } = this;
+    const perfect = Math.max(c.leanest, this.snowAt(z).window * this.focus) * c.window;
+    return { perfect, good: 0.05 + perfect * 1.5 };
   }
 
   get multiplier() {
@@ -138,22 +139,32 @@ export class Sim {
   }
 
   /**
-   * The player has just answered the timing cue. Graded on exactly what the cue
-   * showed: the moment as predicted before they moved.
+   * Steering changed. Letting go of the side being ridden answers the cue, for a
+   * jump and a switch alike: a thumb takes a while to cross to the other side, and
+   * that must not count against the timing. Graded on exactly what the cue showed,
+   * the moment as predicted before they moved.
    * off is seconds from the exact moment, positive when early.
    */
   act(prev) {
-    const way = Math.sign(this.v), shown = this.predict(0.6, prev);
-    if (!shown || !(shown.lip ? prev === way : this.dir === -way)) return;
-    const { lead, forwardSpeed } = this.c;
-    const off = shown.t - STEP - lead; // this step has already begun
-    const w = this.windows(this.z + forwardSpeed * shown.t), quality = grade(off, w);
-    this.emit('act', { jump: shown.lip, off, w, quality });
-    if (!shown.lip) this.answer = quality;
-    else if (quality !== 'early') {
+    const { c } = this, way = Math.sign(this.v);
+    const answer = (jump, off, w) => {
+      this.answer = grade(off, w);
+      this.emit('act', { jump, off, w, quality: this.answer });
+    };
+    // Just past the turn: a late switch.
+    if (this.cued && !this.pumpUsed && this.apexDir === way) {
+      if (this.answer || this.dir === -way) return;
+      const since = this.t - this.apexT;
+      return answer(false, -since - c.lead, this.windows(this.z - c.forwardSpeed * since));
+    }
+    if (this.dir === way) { this.answer = null; return; } // changed their mind
+    const shown = this.predict(0.6, prev);
+    if (!shown || !(prev === way || (!shown.lip && !this.answer))) return;
+    answer(shown.lip, shown.t - STEP - c.lead, this.windows(this.z + c.forwardSpeed * shown.t)); // this step has begun
+    if (shown.lip && this.answer !== 'early') {
       // A well-timed release leaves the snow at once, from just below the lip.
       this.side = way;
-      this.launch(quality, Math.abs(this.s) - lipS(this.c), shown.speed);
+      this.launch(this.answer, Math.abs(this.s) - lipS(c), shown.speed);
     }
   }
 
@@ -214,6 +225,7 @@ export class Sim {
   /** cued: the player saw this turn coming, so it gets a verdict. Landings do not. */
   turn(dir, cued = false) {
     this.cued = cued;
+    if (!cued) this.answer = null;
     this.side = -dir;
     this.apexT = this.t;
     this.apexDir = dir;
@@ -221,26 +233,33 @@ export class Sim {
     this.emit('turn', { dir });
   }
 
-  /** Runs every step, so a press just before or just after the turn both count. */
+  /** After a turn, push off once steering the new way: worth more if the switch was well timed. */
   judgePump() {
-    const { c } = this;
-    const w = this.windows(this.z - c.forwardSpeed * (this.t - this.apexT));
-    const lead = this.cued ? c.lead : 0; // no cue after a landing, so the moment is touchdown itself
-    if (!this.pumpUsed && this.t - this.apexT > w.good - lead) {
-      this.pumpUsed = true;
-      if (this.cued) this.emit('act', { jump: false, off: -w.good, w, quality: 'missed' });
+    if (this.pumpUsed) return;
+    const { c } = this, since = this.t - this.apexT, w = this.windows(this.z - c.forwardSpeed * since);
+    const turned = this.dir === this.apexDir;
+    let quality = this.answer;
+    if (!this.cued) {
+      // After a landing there is no cue: the moment is touchdown itself.
+      if (since > w.good) this.pumpUsed = true;
+      if (!turned || this.pressDir !== this.apexDir) return;
+      quality = grade(this.apexT - this.pressT, w);
+    } else if (!quality) {
+      if (turned) this.pumpUsed = true; // switched long before the cue came up
+      else if (since > w.good - c.lead) {
+        this.pumpUsed = true;
+        this.emit('act', { jump: false, off: -w.good, w, quality: 'missed' });
+      }
+      return;
+    } else if (!turned) {
+      if (since > c.switchTime) this.pumpUsed = true;
+      return;
     }
-    if (this.pumpUsed || this.dir !== this.apexDir || this.pressDir !== this.apexDir) return;
     this.pumpUsed = true;
-    // Switched before the turn: that has been graded already, see act().
-    const off = this.apexT - this.pressT - lead, before = this.pressT < this.apexT;
-    const quality = (before && this.answer) || grade(off, w);
-    this.answer = null;
-    if (quality === 'early' || quality === 'late') return;
+    if (quality !== 'perfect' && quality !== 'good') return;
     const perfect = quality === 'perfect';
     this.v += this.apexDir * (perfect ? c.pumpPerfectBoost : c.pumpGoodBoost);
     if (perfect) this.flow++;
-    if (this.cued && !before) this.emit('act', { jump: false, off, w, quality });
     this.emit('pump', { quality, cued: this.cued });
   }
 
@@ -255,6 +274,7 @@ export class Sim {
       mode: 'air', s: this.side * lipS(c), v: 0, h, airT: 0, maxH: 0, pop: quality,
       launchV, airTime: this.flightTime(this.vy, h), spin: 0, spinV: 0, grabs: {},
     });
+    this.answer = null;
     this.layStars();
     if (quality === 'perfect') this.flow++;
     this.emit('launch', { quality, speed: launchV });
@@ -350,6 +370,7 @@ export class Sim {
       this.timer = c.bailTime;
       this.flow = 0;
       this.bails++;
+      this.focus = 1;
       this.emit('bail');
       return;
     }
@@ -368,6 +389,8 @@ export class Sim {
 
     this.score += points;
     this.landed++;
+    // Bigger jumps come round faster and ask for finer timing.
+    this.focus = 1 - c.tighten * Math.max(0, Math.min(1, (this.maxH - 2) / (c.tightenAt - 2)));
     this.lastTrick = name;
     this.bestHeight = Math.max(this.bestHeight, this.maxH);
     if (!this.best || points > this.best.points) this.best = { name, points };

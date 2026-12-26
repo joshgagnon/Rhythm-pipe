@@ -37,8 +37,11 @@ export class Input {
       this.changedAt = e.timeStamp;
       // Past its reach the middle is dragged along, so turning back never has to
       // retrace a long slide. The drawn stick stays where it was placed.
-      const reach = Math.max(config.stickReach, config.stickDead + 6), x = e.clientX - k.cx;
+      const { stickDead } = config, reach = Math.max(config.stickReach, stickDead + 6), x = e.clientX - k.cx;
+      const was = Math.abs(k.dx) >= stickDead ? Math.sign(k.dx) : 0;
       if (Math.abs(x) > reach) k.cx = e.clientX - Math.sign(x) * reach;
+      // Sliding back out of a direction: already most of the way to the other one.
+      else if (was && x * was < stickDead && x * was > -stickDead) k.cx = e.clientX + was * stickDead * 0.2;
       k.dx = e.clientX - k.cx;
       k.dy = e.clientY - k.y;
       if (Math.hypot(k.dx, k.dy) >= config.stickDead) k.moved = true;

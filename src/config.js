@@ -5,32 +5,37 @@ export const DEFAULTS = {
   radius: 4,
 
   // Floating stick, in screen pixels
-  stickDead: 12, // slide this far from the middle to steer
-  stickReach: 30, // the middle follows the thumb beyond this, so sliding back responds at once
+  stickDead: 10, // slide this far from the middle to steer
+  stickReach: 22, // the middle follows the thumb beyond this, so sliding back responds at once
 
   // Riding
   gravity: 28,
-  pump: 4.6, // push from holding a direction
-  slowBoost: 0.9, // extra push when slow: 1 doubles it at a standstill, fading out at jump speed
-  drag: 0.0165, // quadratic, sets the top speed
+  pump: 2, // push from holding a direction
+  slowBoost: 4, // extra push when slow: 1 doubles it at a standstill, fading out at jump speed
+  drag: 0.0065, // quadratic, sets the top speed
   forwardSpeed: 11,
-  runLength: 680,
+  runLength: 1000,
 
   // Timing. The snow sets the perfect window (see SNOW); this scales it, and is
   // the number for progression to grow.
   window: 1,
+  easyStart: 1.25, // wider by this much until the first landing
+  tighten: 0.4, // share of the window lost by the time jumps reach tightenAt metres
+  tightenAt: 12,
+  leanest: 0.016, // never narrower than this, about one frame either side
+  switchTime: 0.35, // after letting go for a switch, how long to reach the other side
   lead: 0.06, // the exact moment comes this long before the lip or turn, so jumps leave as you let go
 
   // Pumping: change direction as you turn at the top of the wall
-  pumpPerfectBoost: 1.8,
-  pumpGoodBoost: 0.7,
+  pumpPerfectBoost: 0.6,
+  pumpGoodBoost: 0.2,
 
   // Popping: let go just before the lip
   popLate: 0.12, // grace after touching the lip while still holding
-  popPerfectMul: 1.12,
+  popPerfectMul: 1.03,
   popGoodMul: 1,
-  popLateMul: 0.9,
-  popEarlyMul: 0.8,
+  popLateMul: 0.94,
+  popEarlyMul: 0.86,
   minLaunch: 2.5,
   lipTapKeep: 0.88,
 
@@ -63,22 +68,23 @@ export const DEFAULTS = {
 // Snow conditions. window: seconds either side of the exact moment that count as
 // perfect. drag: multiplies drag, so ice is hard but fast. kind: look, see renderer.js.
 export const SNOW = {
-  powder: { name: 'Powder', window: 0.06, drag: 1.12, kind: 0 },
-  groomed: { name: 'Groomed', window: 0.045, drag: 1, kind: 1 },
-  choppy: { name: 'Choppy', window: 0.032, drag: 1.05, kind: 2 },
-  ice: { name: 'Ice', window: 0.021, drag: 0.85, kind: 3 },
+  powder: { name: 'Powder', window: 0.045, drag: 1.12, kind: 0 },
+  groomed: { name: 'Groomed', window: 0.034, drag: 1, kind: 1 },
+  choppy: { name: 'Choppy', window: 0.026, drag: 1.05, kind: 2 },
+  ice: { name: 'Ice', window: 0.018, drag: 0.85, kind: 3 },
 };
 
 // Sliders in the Tune panel: key, label, min, max, step
 export const TUNABLES = [
   ['pump', 'Push strength', 0.5, 10, 0.1],
   ['slowBoost', 'Extra push when slow', 0, 5, 0.1],
-  ['stickDead', 'Stick dead zone', 4, 25, 1],
+  ['stickDead', 'Stick dead zone', 4, 20, 1],
   ['grabTime', 'Grab time per tap', 0.2, 1, 0.05],
   ['gravity', 'Pipe gravity', 6, 40, 0.5],
   ['drag', 'Drag', 0, 0.04, 0.0005],
-  ['pumpPerfectBoost', 'Perfect push boost', 0, 2.5, 0.1],
+  ['pumpPerfectBoost', 'Perfect push boost', 0, 2.5, 0.05],
   ['window', 'Perfect window size', 0.4, 3, 0.1],
+  ['tighten', 'Tighter with height', 0, 0.8, 0.05],
   ['lead', 'Act this early', 0, 0.08, 0.01],
   ['popPerfectMul', 'Perfect jump power', 1, 1.5, 0.01],
   ['airGravity', 'Gravity going up', 4, 30, 0.5],
