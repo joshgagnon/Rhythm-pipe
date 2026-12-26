@@ -1,7 +1,7 @@
 // Turns simulation state into a scene: rider pose, camera, props, particles.
 // Reads the sim, never changes it.
 import { CELL, FAN_H, FAN_W, FOOT_Y, OUTFITS, POSES, PROPS, YAWS, fanCell } from './sprites.js';
-import { drawCue, drawGround } from './cues.js';
+import { drawCue, drawGround, drawVerdict, meterSpot, verdictTime } from './cues.js';
 import { surfaceAt, slopeAt, lipS } from './sim.js';
 
 const PX = 1 / 21; // metres per sprite pixel
@@ -14,6 +14,7 @@ const hash = (n) => mod(Math.sin(n * 127.1) * 43758.5453, 1);
 export class View {
   constructor(reduceMotion, cueStyle) {
     this.cueStyle = cueStyle;
+    this.cam = { x: 0, y: 4 };
     this.calm = reduceMotion;
     this.reset();
   }
@@ -26,6 +27,7 @@ export class View {
     this.trail = [];
     this.glow = 0;
     this.cue = null;
+    this.verdict = null; // the cue, stopped where the player acted
     this.turnS = 1;
     this.lipHit = 0;
     this.shake = 0;
@@ -34,6 +36,13 @@ export class View {
   }
 
   event(e, sim) {
+    if (e.type === 'act') {
+      // Held still on screen from here on, whatever the rider and camera do.
+      const [x, y] = meterSpot(this.place(sim));
+      this.verdict = { t: e.off, jump: e.jump, quality: e.quality, age: 0, x: x - this.cam.x, y: y - this.cam.y };
+    }
+    // Steering again before the lip can still change a jump; the launch has the last word.
+    if (e.type === 'launch' && this.verdict?.jump) this.verdict.quality = e.quality;
     if (e.type === 'turn') this.dir = e.dir;
     if (e.type === 'land') {
       this.heading -= sim.spin;
@@ -113,6 +122,7 @@ export class View {
   }
 
   update(sim, dt, cam) {
+    this.cam = cam;
     const riding = sim.mode === 'ride' || sim.mode === 'stall';
     if (riding) {
       const to = near(this.heading, this.target(this.fakie));
@@ -132,6 +142,7 @@ export class View {
     this.particles = this.particles.filter((p) => p.life > 0).slice(-300);
 
     this.cue = this.findCue(sim);
+    if (this.verdict && ((this.verdict.age += dt) > verdictTime(this.verdict.quality) || (this.cue && this.verdict.age > 0.4))) this.verdict = null;
     this.glow = this.cue?.jump ? Math.min(1, 1.1 - this.cue.t / 0.6) : 0;
 
     const [x, y] = this.place(sim), k = 1 - Math.exp(-dt * 10);
@@ -152,7 +163,7 @@ export class View {
     if (sim.mode !== 'ride') return null;
     // Just past the turn and not switched yet: still time, but late.
     const since = sim.t - sim.apexT;
-    if (!sim.pumpUsed && since < c.pumpGood) return { t: -since, jump: false, dir: sim.apexDir, s: this.turnS, from: this.turnS };
+    if (sim.cued && !sim.pumpUsed && since < c.pumpGood) return { t: -since, jump: false, dir: sim.apexDir, s: this.turnS, from: this.turnS };
     const next = sim.predict(0.6), way = Math.sign(sim.v);
     if (!next || sim.dir === -way || (next.lip && sim.dir !== way)) return null;
     this.turnS = next.s;
@@ -166,7 +177,11 @@ export class View {
       glow: this.glow, glowSide: side, glowColor: this.cue && this.cue.t <= sim.c.popPerfect ? YELLOW : ORANGE,
       ground: (r) => this.ground(r, sim),
       sprites: (r) => { this.props(r, sim); this.rider(r, sim); this.sparks(r, sim); },
-      overlay: (r) => drawCue(this.cueStyle, r, this.cue, sim.c, this.place(sim)),
+      overlay: (r) => {
+        const v = this.verdict;
+        if (v) drawVerdict(this.cueStyle, r, v, sim.c, v.x + this.cam.x, v.y + this.cam.y, this.calm);
+        else drawCue(this.cueStyle, r, this.cue, sim.c, this.place(sim));
+      },
     };
   }
 

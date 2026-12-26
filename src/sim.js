@@ -22,6 +22,11 @@ export function surfaceAt(c, s) {
   return [s < 0 ? -x : x, c.radius * (1 - Math.cos(a))];
 }
 
+/** Grade a gap in seconds. The slack keeps rounding from splitting two readings of one moment. */
+function grade(off, perfect, good) {
+  return off <= perfect + 1e-6 ? 'perfect' : off <= good + 1e-6 ? 'good' : 'early';
+}
+
 export class Sim {
   constructor(config) {
     this.c = config;
@@ -35,7 +40,7 @@ export class Sim {
       dir: 0, grab: null,
       side: 1, // wall we last left or are on
       pressT: -9, pressDir: 0, releaseT: -9,
-      apexT: -9, apexDir: 0, pumpUsed: true,
+      apexT: -9, apexDir: 0, pumpUsed: true, cued: false,
       timer: 0,
       h: 0, vy: 0, launchV: 0, airT: 0, airTime: 1, maxH: 0, pop: 'good',
       spin: 0, spinV: 0, grabs: {},
@@ -84,6 +89,7 @@ export class Sim {
         this.pressT = this.t;
         this.pressDir = this.dir;
       }
+      if (this.mode === 'ride') this.act(prev);
     }
 
     this.z += this.c.forwardSpeed * dt * (this.mode === 'bail' ? 0.45 : 1);
@@ -93,6 +99,26 @@ export class Sim {
       this.mode = 'done';
       this.emit('done');
     }
+  }
+
+  /**
+   * The player has just answered the timing cue: say how well, straight away.
+   * off is seconds from the exact moment, positive when early.
+   */
+  act(prev) {
+    const way = Math.sign(this.v), next = this.predict(0.6);
+    if (!next) return;
+    if (prev === way && this.dir === 0 && !next.lip) {
+      // Let go so soon that a sure jump no longer reaches the lip.
+      const missed = this.predict(0.6, prev);
+      if (missed?.lip) this.emit('act', { jump: true, off: missed.t - STEP, quality: 'early' });
+      return;
+    }
+    if (!(next.lip ? prev === way && this.dir !== way : this.dir === -way)) return;
+    const { c } = this;
+    const [perfect, good] = next.lip ? [c.popPerfect, c.popGood] : [c.pumpPerfect, c.pumpGood];
+    const off = next.t - STEP; // this step has already begun
+    this.emit('act', { jump: next.lip, off, quality: grade(off, perfect, good) });
   }
 
   accel(s, v, dir) {
@@ -110,7 +136,7 @@ export class Sim {
     this.s += this.v * dt;
 
     if (s0 * this.s < 0) this.emit('bottom', { speed: Math.abs(this.v) });
-    if (before * this.v < 0 && Math.abs(this.s) > 0.6) this.turn(Math.sign(this.v));
+    if (before * this.v < 0 && Math.abs(this.s) > 0.6) this.turn(Math.sign(this.v), true);
     this.judgePump();
 
     if (Math.abs(this.s) >= lipS(c)) {
@@ -124,25 +150,30 @@ export class Sim {
         this.timer = c.popLate;
         this.emit('lip');
       } else {
-        const since = this.t - this.releaseT;
-        this.launch(since <= c.popPerfect ? 'perfect' : since <= c.popGood ? 'good' : 'early');
+        this.launch(grade(this.t - this.releaseT, c.popPerfect, c.popGood));
       }
     }
   }
 
   /** Still holding at the lip: a short grace to let go, otherwise tap it and drop back in. */
   stall(dt) {
-    if (this.dir !== this.side) return this.launch('late');
+    if (this.dir !== this.side) {
+      this.emit('act', { jump: true, off: this.timer - this.c.popLate, quality: 'late' });
+      return this.launch('late');
+    }
     this.timer -= dt;
     if (this.timer <= 0) {
       this.v = -this.v * this.c.lipTapKeep;
       this.mode = 'ride';
       this.emit('liptap');
+      this.emit('act', { jump: true, off: -this.c.popLate, quality: 'missed' });
       this.turn(-this.side);
     }
   }
 
-  turn(dir) {
+  /** cued: the player saw this turn coming, so it gets a verdict. Landings do not. */
+  turn(dir, cued = false) {
+    this.cued = cued;
     this.side = -dir;
     this.apexT = this.t;
     this.apexDir = dir;
@@ -153,14 +184,20 @@ export class Sim {
   /** Runs every step, so a press just before or just after the turn both count. */
   judgePump() {
     const { c } = this;
+    if (!this.pumpUsed && this.t - this.apexT > c.pumpGood) {
+      this.pumpUsed = true;
+      if (this.cued) this.emit('act', { jump: false, off: -c.pumpGood, quality: 'missed' });
+    }
     if (this.pumpUsed || this.dir !== this.apexDir || this.pressDir !== this.apexDir) return;
     this.pumpUsed = true;
     const off = Math.abs(this.pressT - this.apexT);
-    if (off > c.pumpGood) return;
-    const perfect = off <= c.pumpPerfect;
+    const quality = grade(off, c.pumpPerfect, c.pumpGood);
+    if (quality === 'early') return;
+    const perfect = quality === 'perfect';
     this.v += this.apexDir * (perfect ? c.pumpPerfectBoost : c.pumpGoodBoost);
     if (perfect) this.flow++;
-    this.emit('pump', { quality: perfect ? 'perfect' : 'good' });
+    if (this.cued && this.pressT >= this.apexT) this.emit('act', { jump: false, off: this.apexT - this.pressT, quality });
+    this.emit('pump', { quality, cued: this.cued });
   }
 
   launch(quality) {
@@ -268,18 +305,17 @@ export class Sim {
    * The next moment to act on, or null: { t, lip, s, from }. t is seconds away, s is
    * where on the wall it happens and from is where its perfect window opens.
    */
-  predict(horizon = 0.7) {
+  predict(horizon = 0.7, dir = this.dir) {
     if (this.mode !== 'ride' || Math.abs(this.v) < 0.05) return null;
     const lip = lipS(this.c);
-    const dir = this.dir === Math.sign(this.v) ? this.dir : 0;
-    const dt = STEP * 2;
+    const dt = STEP;
     let { s, v } = this;
     const sign = Math.sign(v), path = [s];
     const found = (t, isLip) => {
       const window = isLip ? this.c.popPerfect : this.c.pumpPerfect;
       return { t, lip: isLip, s, from: path[Math.max(0, path.length - 1 - Math.round(window / dt))] };
     };
-    for (let t = 0; t < horizon; t += dt) {
+    for (let t = dt; t < horizon; t += dt) {
       v += this.accel(s, v, dir) * dt;
       s += v * dt;
       path.push(s);

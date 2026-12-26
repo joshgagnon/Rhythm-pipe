@@ -169,11 +169,10 @@ function callout(title, detail = '', kind = '') {
 }
 
 function announce(e) {
-  if (e.type === 'pump') callout(e.quality === 'perfect' ? 'Perfect!' : 'Good', '', 'small');
-  if (e.type === 'launch') callout({ perfect: 'Perfect pop!', good: 'Good pop', late: 'Late', early: 'Early' }[e.quality], '', 'small');
   if (e.type === 'land') callout(e.name, `+${e.points.toLocaleString()}${e.quality === 'sketchy' ? ' sketchy' : e.stale ? ' repeat' : ''}`);
   if (e.type === 'bail') callout('Bail!', 'Stop spinning before you land', 'bad');
-  if (e.type === 'land' || e.type === 'bail') try { navigator.vibrate?.(e.type === 'bail' ? [60, 40, 90] : 25); } catch { /* blocked */ }
+  const buzz = e.type === 'bail' ? [60, 40, 90] : e.type === 'land' ? 25 : e.type === 'act' && e.quality === 'perfect' ? 15 : 0;
+  if (buzz) try { navigator.vibrate?.(buzz); } catch { /* blocked */ }
 }
 
 // Hints follow what the player is doing until they have landed a few tricks.

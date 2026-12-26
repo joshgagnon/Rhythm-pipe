@@ -19,7 +19,13 @@ export const PROPS = {
 export const ATLAS_W = CELL * YAWS;
 
 // Words shown at the moment to act.
-export const LABELS = { letgo: [472, PROP_Y, 88, 20], switch: [472, PROP_Y + 32, 88, 20] };
+const words = [
+  ['letgo', 'LET GO', '#ffcf33'], ['switch', 'SWITCH', '#ffcf33'],
+  ['perfect', 'PERFECT!', '#ffcf33'], ['good', 'GOOD', '#ffffff'],
+  ['early', 'EARLY', '#ff8052'], ['late', 'LATE', '#ff8052'], ['missed', 'MISSED', '#ff8052'],
+];
+export const LABELS = Object.fromEntries(words.map(([name, word], i) =>
+  [name, [472 + Math.floor(i / 3) * 128, PROP_Y + (i % 3) * 28, word.length * 12 + 16, 20]]));
 
 // Spectators: one row, every mood of every outfit. They face right; flip for left.
 export const FAN_W = 32, FAN_H = 48;
@@ -214,6 +220,8 @@ function spectator(put, look, mood, outfit) {
 
 // 5x7 letters, only the ones the banner and labels need.
 const FONT = {
+  F: '11111100001000011110100001000010000', D: '11110100011000110001100011000111110',
+  A: '01110100011000111111100011000110001', '!': '00100001000010000100001000000000100',
   L: '10000100001000010000100001000011111', O: '01110100011000110001100011000101110',
   G: '01111100001000010011100011000101111', S: '01111100001000001110000010000111110',
   W: '10001100011000110101101011101110001', C: '01111100001000010000100001000001111',
@@ -256,11 +264,11 @@ export function buildAtlas() {
       if (bit === '1') box(b, 14 + n * 18 + (k % 5) * 3, 6 + Math.floor(k / 5) * 3, 3, 3, '#ffffff');
     });
   });
-  for (const [name, word] of [['letgo', 'LET GO'], ['switch', 'SWITCH']]) {
-    const p = at(LABELS[name][0], LABELS[name][1]);
-    box(p, 0, 0, 88, 20, '#0f1a33');
+  for (const [name, word, color] of words) {
+    const [x, y, w, h] = LABELS[name], p = at(x, y);
+    box(p, 0, 0, w, h, '#0f1a33');
     [...word].forEach((ch, n) => [...(FONT[ch] || '')].forEach((bit, k) => {
-      if (bit === '1') box(p, 9 + n * 12 + (k % 5) * 2, 3 + Math.floor(k / 5) * 2, 2, 2, '#ffcf33');
+      if (bit === '1') box(p, 9 + n * 12 + (k % 5) * 2, 3 + Math.floor(k / 5) * 2, 2, 2, color);
     }));
   }
   box(put('post'), 0, 0, 12, 80, '#0f1a33');

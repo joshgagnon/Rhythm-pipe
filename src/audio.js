@@ -99,7 +99,11 @@ export class Audio {
         this.tone(hz(SCALE[this.step++ % 4] - 24), { type: 'triangle', length: 0.4, gain: 0.35 });
         break;
       case 'turn': this.hiss(0.12, 0.22, 2500); break;
-      case 'pump': this.tone(hz(e.quality === 'perfect' ? 24 : 12), { length: 0.12, gain: 0.08 }); break;
+      case 'act':
+        if (e.quality === 'perfect') chord([24, 31], 0.05, { length: 0.16, gain: 0.1 });
+        else if (e.quality === 'good') this.tone(hz(12), { length: 0.12, gain: 0.08 });
+        else this.tone(hz(-5), { to: hz(-10), length: 0.16, gain: 0.08 });
+        break;
       case 'lip': this.tone(90, { length: 0.08, gain: 0.2 }); break;
       case 'launch':
         if (e.speed > 9) this.crowd(0.25, 1.2, 420, 1.5);

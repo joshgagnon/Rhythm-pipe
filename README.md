@@ -24,7 +24,7 @@ node tools/tune.js     # how a run goes for players of different skill
 2. **Pop.** Past the Jump mark on the gauge you have enough speed to leave the pipe. Hold up the wall and let go just before the lip. Hold on too long and you tap the lip and drop back in.
 3. **Trick.** Spin and grab, then let go so the board lines up before you land.
 
-A timing cue shows the moment to act: purple for a switch, orange for a jump, yellow for now. The default is a meter under the rider: act when the marker reaches the bright band. Rings, line and arrow are alternatives in the pause menu (`src/cues.js`).
+A timing cue shows the moment to act: purple for a switch, orange for a jump, yellow for now. The default is a meter under the rider: act when the marker reaches the bright band. It stops where you acted and says how you did: perfect, good, early, late or missed. Rings, line and arrow are alternatives in the pause menu (`src/cues.js`).
 
 ## Code
 

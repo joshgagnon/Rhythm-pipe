@@ -85,6 +85,54 @@ test('how you leave the lip depends on when you let go', () => {
   assert.equal(release(0.4), 'early');
 });
 
+test('the verdict shown on letting go matches the jump you get', () => {
+  let checked = 0;
+  for (const error of [0, 0.15, 0.3]) for (let seed = 1; seed < 6; seed++) {
+    let last = null;
+    for (const e of play({ error, seed }).log) {
+      if (e.type === 'act') last = e;
+      if (e.type === 'pump' && e.cued) assert.equal(last.quality, e.quality);
+      if (e.type !== 'launch' || !last?.jump) continue;
+      assert.equal(last.quality, e.quality);
+      checked++;
+    }
+  }
+  assert.ok(checked > 100);
+});
+
+test('letting go so early that you miss the lip still gets a verdict', () => {
+  let missed = 0;
+  // Around the speed that only just reaches the lip, letting go early falls short.
+  for (let v = 10; v < 20; v += 0.1) {
+    const sim = new Sim({ ...DEFAULTS });
+    sim.v = v;
+    let sure = false, released = false;
+    const events = run(sim, (s) => {
+      const next = s.predict();
+      if (!released && next && next.t < 0.4) { released = true; sure = next.lip; }
+      return { dir: released ? 0 : 1, grab: null };
+    }, (s) => s.apexT > 0 || s.mode !== 'ride');
+    if (!sure || sim.mode !== 'ride') continue;
+    missed++;
+    const act = events.find((e) => e.type === 'act');
+    assert.ok(act?.jump && act.quality === 'early', `at ${v.toFixed(1)}`);
+  }
+  assert.ok(missed > 0);
+});
+
+test('every wall gets exactly one verdict', () => {
+  const sim = new Sim({ ...DEFAULTS });
+  const events = [];
+  // Rock with a fixed, sloppy rhythm: some switches early, some late, some missed.
+  for (let i = 0; i < 1200; i++) {
+    sim.step({ dir: Math.floor(i / 100) % 2 ? -1 : 1, grab: null });
+    events.push(...sim.drainEvents().map((e) => ({ ...e, i })));
+  }
+  const acts = events.filter((e) => e.type === 'act');
+  assert.ok(acts.length > 3);
+  for (let k = 1; k < acts.length; k++) assert.ok(acts[k].i - acts[k - 1].i > 20, 'no double verdicts');
+});
+
 test('holding on at the lip drops you back in', () => {
   const sim = new Sim({ ...DEFAULTS });
   sim.v = 20;
