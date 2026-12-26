@@ -71,9 +71,11 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 }
 .panel p { margin: 0; }
 .panel .row > * { flex: 1; }
-#bestLine:empty { display: none; }
+.foot { display: flex; justify-content: space-between; }
+#version { margin-left: auto; color: #5a6480; }
+#tuning { display: grid; gap: 14px; }
 #worlds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
-#worlds button { display: grid; justify-items: center; gap: 2px; padding: 8px 0 4px; font-size: 20px; line-height: 1; }
+#worlds button { display: grid; justify-items: center; gap: 2px; padding: 8px 0 4px; font-size: clamp(17px, 5vw, 20px); line-height: 1; }
 #worlds [aria-pressed=true] { background: var(--yellow); transform: translateY(4px); box-shadow: none; }
 #worlds canvas { position: static; width: 32px; height: 32px; image-rendering: pixelated; }
 .panel .row button { padding-inline: 8px; }
@@ -111,7 +113,7 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
 #sliders label { display: grid; grid-template-columns: 1fr auto; }
 #sliders input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; accent-color: var(--red); }
 #sliders .changed output { color: var(--red); font-weight: 400; }
-textarea { width: 100%; margin-top: 14px; font: 16px/1.4 ui-monospace, monospace; border: 3px solid var(--ink); user-select: text; -webkit-user-select: text; }
+textarea { width: 100%; margin: 0; padding: 10px; border-radius: 0; color: var(--ink); background: var(--snow); font: 16px/1.4 ui-monospace, monospace; border: 3px solid var(--ink); user-select: text; -webkit-user-select: text; }
 
 @media (max-height: 520px) {
   #hint { bottom: 20px; }

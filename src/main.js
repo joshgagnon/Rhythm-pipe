@@ -11,10 +11,19 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
+// Set on the copies made for testers by tools/playtest.js, such as "Playtest 1".
+const playtest = document.documentElement.dataset.playtest || '';
+const saves = playtest ? 'thats-good-pipe:playtest' : 'rhythm-pipe';
 const store = {
-  get(key, fallback) { try { return JSON.parse(localStorage.getItem(`rhythm-pipe:${key}`)) ?? fallback; } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem(`rhythm-pipe:${key}`, JSON.stringify(value)); } catch { /* private mode */ } },
+  get(key, fallback) { try { return JSON.parse(localStorage.getItem(`${saves}:${key}`)) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(`${saves}:${key}`, JSON.stringify(value)); } catch { /* private mode */ } },
 };
+
+// Kept for the test report.
+const errors = [], pace = { frames: 0, time: 0, slow: 0 };
+const note = (message) => { if (message && errors.length < 5 && !errors.includes(message)) errors.push(message); };
+window.addEventListener('error', (e) => note(e.message));
+window.addEventListener('unhandledrejection', (e) => note(String(e.reason?.message || e.reason)));
 
 // ---- Config: defaults plus whatever was tuned on this device
 const TUNING = 'tuning-3'; // bump when the physics change so much that old values mislead
@@ -55,17 +64,21 @@ function show(next) {
   $('menu').hidden = next !== 'pause';
   $('upgrade').hidden = next !== 'upgrade';
   $('results').hidden = next !== 'results';
+  $('feedback').hidden = next !== 'feedback';
   document.body.classList.toggle('idle', next !== 'play' && next !== 'upgrade');
   document.body.classList.toggle('picking', next === 'upgrade');
   input.enabled = next === 'play';
   input.clear();
   if (next !== 'play') audio.quiet();
   $('bestLine').textContent = best ? `Best run ${best.toLocaleString()}` : '';
+  if (renderer && lessons >= 3) $('how').textContent = 'Rock side to side for speed, then let go at the lip.';
   for (const b of document.querySelectorAll('[data-world]')) b.setAttribute('aria-pressed', b.dataset.world === WORLDS[start].id);
 }
 
+let runs = 0;
 function ride() {
   audio.start();
+  runs++;
   sim.reset(Math.floor(Math.random() * 1e9), start);
   shownScore = 0;
   dropIn();
@@ -210,6 +223,40 @@ function showRun() {
   ]);
 }
 
+// ---- Feedback: what the tester wrote, with the details that explain it. Copied by them, sent nowhere.
+let cameFrom = 'pause';
+function report() {
+  const upgrades = Object.entries(sim.levels).map(([id, n]) => `${nameIn(sim.world, id)}${n > 1 ? ` ×${n}` : ''}`);
+  const device = /iPhone|iPad|Android|Windows|Macintosh|Linux/.exec(navigator.userAgent)?.[0] || 'Unknown device';
+  const fps = pace.time ? `${Math.round(pace.frames / pace.time)} frames a second, ${Math.round((100 * pace.slow) / pace.frames)}% slow` : 'frame rate unknown';
+  return [
+    `That's good pipe, ${playtest || 'development version'}`,
+    '', $('thoughts').value.trim() || '(no comments)', '',
+    `Runs: ${runs}, now on level ${sim.stage + 1} (${sim.world.name})`,
+    `Score: ${sim.score.toLocaleString()}`,
+    ...runStats().map(([a, b]) => `${a}: ${b}`),
+    `Upgrades: ${upgrades.join(', ') || 'none'}`,
+    `Device: ${device}, ${innerWidth}×${innerHeight}, ${fps}, drawn at ×${Math.min(devicePixelRatio || 1, renderer.maxRatio).toFixed(1)}`,
+    `Problems: ${errors.join('; ') || 'none'}`,
+  ].join('\n');
+}
+for (const id of ['tellPause', 'tellResults']) $(id).onclick = () => { cameFrom = screen; $('reportText').hidden = true; show('feedback'); };
+$('tellBack').onclick = () => show(cameFrom);
+$('thoughts').value = store.get('thoughts', '');
+$('thoughts').oninput = () => store.set('thoughts', $('thoughts').value);
+$('tellCopy').onclick = async () => {
+  const text = report();
+  let copied = true;
+  try { await navigator.clipboard.writeText(text); } catch { copied = false; }
+  $('reportText').value = text;
+  $('reportText').hidden = copied;
+  if (!copied) $('reportText').select();
+  $('tellCopy').textContent = copied ? 'Copied, now paste it' : 'Copy the text below';
+  setTimeout(() => { $('tellCopy').textContent = 'Copy feedback'; }, 4000);
+};
+$('version').textContent = playtest;
+if (playtest) $('tuning').remove();
+
 $('play').onclick = $('again').onclick = $('restart').onclick = ride;
 $('pause').onclick = pause;
 $('resume').onclick = () => { audio.start(); show('play'); };
@@ -221,7 +268,7 @@ $('sound').onclick = () => {
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 window.addEventListener('keydown', (e) => {
-  if (e.repeat) return;
+  if (e.repeat || e.target.matches?.('textarea')) return;
   if (screen === 'upgrade' && /^Digit[123]$/.test(e.code) && !$('cards').inert) return $('cards').children[e.code[5] - 1]?.click();
   if (e.code === 'Escape' || e.code === 'KeyP') screen === 'pause' ? $('resume').click() : pause();
   if (e.code === 'KeyR' && screen !== 'demo') ride();
@@ -243,7 +290,7 @@ function showCue() {
 showCue();
 
 // ---- Tune panel
-const refreshers = TUNABLES.map(([key, label, min, max, step]) => {
+const refreshers = playtest ? [] : TUNABLES.map(([key, label, min, max, step]) => {
   const row = document.createElement('label'), out = document.createElement('output'), slider = document.createElement('input');
   Object.assign(slider, { type: 'range', id: `tune-${key}`, min, max, step });
   row.append(label, out, slider);
@@ -371,6 +418,8 @@ let last = 0, owed = 0, lastDir = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0);
   last = now;
+  requestAnimationFrame(frame); // first, so that one bad frame does not end the game
+  if (screen === 'play' && dt && dt < 0.1) { pace.frames++; pace.time += dt; if (dt > 0.03) pace.slow++; }
   renderer.pace(dt);
   renderer.cam.lift = screen === 'demo' ? Math.min(0.35, $('start').offsetHeight / innerHeight / 2) : 0;
   if (screen === 'play') grow(dt);
@@ -405,7 +454,6 @@ function frame(now) {
     }
   } else view.update(sim, dt, renderer.cam); // the ride has stopped: let the camera come to rest
   renderer.draw(view.scene(sim));
-  requestAnimationFrame(frame);
 }
 
 demo();

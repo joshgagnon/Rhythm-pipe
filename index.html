@@ -30,10 +30,10 @@
 
 <section class="panel" id="start">
   <h1>That's good pipe</h1>
-  <p id="how">Rock side to side for speed, then let go at the lip.</p>
+  <p id="how">Slide your thumb left and right in time with the bar to build speed. Let go at the top to jump, then slide to spin and tap to grab. Straighten up before you land.</p>
   <div id="worlds"></div>
   <button class="main" id="play">Drop in</button>
-  <p id="bestLine"></p>
+  <div class="foot"><p id="bestLine"></p><p id="version"></p></div>
 </section>
 
 <section class="panel" id="menu" hidden>
@@ -45,6 +45,8 @@
   <ul id="build"></ul>
   <h3>This run</h3>
   <dl id="runStats"></dl>
+  <button id="tellPause">Give feedback</button>
+  <div id="tuning">
   <h3>Timing cue</h3>
   <div class="cues"></div>
   <details id="tune">
@@ -53,6 +55,7 @@
     <div class="row"><button id="copy">Copy values</button><button id="defaults">Reset values</button></div>
     <textarea id="values" readonly hidden rows="4" aria-label="Changed values"></textarea>
   </details>
+  </div>
 </section>
 
 <section class="panel" id="upgrade" hidden>
@@ -65,7 +68,17 @@
   <output id="total">0</output>
   <dl id="stats"></dl>
   <button class="main" id="next"></button>
-  <div class="row"><button id="again">Start over</button><button id="levels">Levels</button></div>
+  <div class="row"><button id="again">Start over</button><button id="levels">Levels</button><button id="tellResults">Feedback</button></div>
+</section>
+
+<section class="panel" id="feedback" hidden>
+  <h2>How was it?</h2>
+  <label for="thoughts">What was fun? What was confusing? Did it lag?</label>
+  <textarea id="thoughts" rows="5"></textarea>
+  <p>Copying adds your stats, upgrades, screen size and frame rate. Paste it in a message to whoever sent you the game.</p>
+  <button class="main" id="tellCopy">Copy feedback</button>
+  <textarea id="reportText" readonly hidden rows="6" aria-label="Your feedback"></textarea>
+  <button id="tellBack">Back</button>
 </section>
 
 <script type="module" src="src/main.js"></script>

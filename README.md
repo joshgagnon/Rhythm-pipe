@@ -57,6 +57,10 @@ Landings, stars and spectators fill the purple bar. When it is full the run stop
 
 `node tools/balance.js` plays each upgrade alone, each level alone and full runs, to check they are all worth picking.
 
+## Playtests
+
+`node tools/playtest.js 2` puts a copy for testers in `export/playtest`: no tuning tools, its own saves, and its number and commit on the title screen. "Feedback" on the pause and results screens copies what the tester wrote with their stats, device and frame rate, for them to paste in a message. The game sends nothing itself.
+
 ## Code
 
 | File | Job | In Godot |
