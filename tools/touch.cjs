@@ -23,7 +23,7 @@ const assert = require('node:assert/strict');
   await move(225);
   assert.equal((await read()).dir, 1);
   await page.waitForTimeout(200);
-  assert.ok(await page.evaluate(() => game.sim.t > 0), 'sliding right drops in');
+  assert.ok(await page.evaluate(() => game.sim.t > 0), 'sliding starts the run');
   await touch('touchEnd');
   const stick = () => page.evaluate(() => { const b = document.getElementById('stick').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2].map(Math.round); });
   await frame();

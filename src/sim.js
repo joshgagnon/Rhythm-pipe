@@ -37,19 +37,13 @@ export class Sim {
       pressT: -9, pressDir: 0, releaseT: -9,
       apexT: -9, apexDir: 0, pumpUsed: true,
       timer: 0,
-      h: 0, vy: 0, airT: 0, airTime: 1, maxH: 0, pop: 'good',
+      h: 0, vy: 0, launchV: 0, airT: 0, airTime: 1, maxH: 0, pop: 'good',
       spin: 0, spinV: 0, grabs: {},
       score: 0, flow: 0, lastTrick: '', best: null, bestHeight: 0,
       landed: 0, bails: 0,
       events: [],
     });
-    // Drop in from the left wall. Steering right straight away counts as a timed push.
-    const { c } = this;
-    this.s = -(c.flatHalf + (lipS(c) - c.flatHalf) * c.dropIn);
-    this.side = -1;
-    this.apexT = 0;
-    this.apexDir = 1;
-    this.pumpUsed = false;
+    // Runs start standing still on the flat.
   }
 
   emit(type, data = {}) {
@@ -71,7 +65,7 @@ export class Sim {
     const { c } = this;
     if (this.mode === 'bail' || this.mode === 'done') return 0;
     const lip = c.gravity * c.radius;
-    if (this.mode === 'air') return 1 + (this.vy ** 2 / 2 + c.airGravity * this.h) / lip;
+    if (this.mode === 'air') return 1 + this.launchV ** 2 / 2 / lip;
     return (this.v ** 2 / 2 + c.gravity * surfaceAt(c, this.s)[1]) / lip;
   }
 
@@ -175,16 +169,32 @@ export class Sim {
     this.vy = Math.abs(this.v) * mul[quality];
     Object.assign(this, {
       mode: 'air', v: 0, h: 0, airT: 0, maxH: 0, pop: quality,
-      airTime: (2 * this.vy) / c.airGravity, spin: 0, spinV: 0, grabs: {},
+      launchV: this.vy, airTime: this.flightTime(this.vy), spin: 0, spinV: 0, grabs: {},
     });
     if (quality === 'perfect') this.flow++;
     this.emit('launch', { quality, speed: this.vy });
   }
 
+  /** Gravity in the air: normal going up, eased off around the top, strong coming down. */
+  airPull(vy) {
+    const { c } = this;
+    const float = c.hang * Math.max(0, 1 - Math.abs(vy) / c.hangSpeed);
+    return (vy > 0 ? c.airGravity : c.fallGravity) * (1 - float);
+  }
+
+  flightTime(vy) {
+    let t = 0;
+    for (let h = 0; t < 20 && (h > 0 || vy > 0); t += STEP) {
+      vy -= this.airPull(vy) * STEP;
+      h += vy * STEP;
+    }
+    return t;
+  }
+
   air(dt) {
     const { c } = this;
     this.airT += dt;
-    this.vy -= c.airGravity * dt;
+    this.vy -= this.airPull(this.vy) * dt;
     this.h += this.vy * dt;
     this.maxH = Math.max(this.maxH, this.h);
 
@@ -206,7 +216,7 @@ export class Sim {
     const { c } = this;
     const turns = Math.round(this.spin / 180);
     const off = Math.abs(this.spin - turns * 180);
-    const speed = Math.abs(this.vy);
+    const speed = this.launchV; // falling harder must not add speed
     this.h = 0;
     if (off > c.landSketchy) {
       this.mode = 'bail';
@@ -254,19 +264,27 @@ export class Sim {
     }
   }
 
-  /** What is coming up on this wall: { t, lip } or null. Drives the timing ring. */
+  /**
+   * The next moment to act on, or null: { t, lip, s, from }. t is seconds away, s is
+   * where on the wall it happens and from is where its perfect window opens.
+   */
   predict(horizon = 0.7) {
     if (this.mode !== 'ride' || Math.abs(this.v) < 0.05) return null;
     const lip = lipS(this.c);
     const dir = this.dir === Math.sign(this.v) ? this.dir : 0;
     const dt = STEP * 2;
     let { s, v } = this;
-    const sign = Math.sign(v);
+    const sign = Math.sign(v), path = [s];
+    const found = (t, isLip) => {
+      const window = isLip ? this.c.popPerfect : this.c.pumpPerfect;
+      return { t, lip: isLip, s, from: path[Math.max(0, path.length - 1 - Math.round(window / dt))] };
+    };
     for (let t = 0; t < horizon; t += dt) {
       v += this.accel(s, v, dir) * dt;
       s += v * dt;
-      if (Math.abs(s) >= lip && s * sign > 0) return Math.abs(v) >= this.c.minLaunch ? { t, lip: true } : { t, lip: false };
-      if (v * sign <= 0) return Math.abs(s) > 0.6 ? { t, lip: false } : null;
+      path.push(s);
+      if (Math.abs(s) >= lip && s * sign > 0) return found(t, Math.abs(v) >= this.c.minLaunch);
+      if (v * sign <= 0) return Math.abs(s) > 0.6 ? found(t, false) : null;
     }
     return null;
   }

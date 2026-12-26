@@ -2,6 +2,7 @@ import { DEFAULTS, TUNABLES } from './config.js';
 import { Sim, STEP } from './sim.js';
 import { Renderer } from './renderer.js';
 import { View } from './view.js';
+import { CUES } from './cues.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 
@@ -12,16 +13,17 @@ const store = {
 };
 
 // ---- Config: defaults plus whatever was tuned on this device
+const TUNING = 'tuning-2'; // bump when the physics change so much that old values mislead
 const config = { ...DEFAULTS };
 for (const [key, , min, max] of TUNABLES) {
-  const saved = store.get('tuning', {})[key];
+  const saved = store.get(TUNING, {})[key];
   if (Number.isFinite(saved)) config[key] = Math.min(max, Math.max(min, saved));
 }
 const changes = () => Object.fromEntries(TUNABLES.map(([k]) => [k, config[k]]).filter(([k, v]) => v !== DEFAULTS[k]));
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sim = new Sim(config);
-const view = new View(calm);
+const view = new View(calm, CUES.some(([id]) => id === store.get('cue', '')) ? store.get('cue', '') : 'meter');
 const audio = new Audio();
 const input = new Input($('touch'), config);
 let renderer;
@@ -35,7 +37,7 @@ try {
 
 // ---- Screens: demo (behind the title), play, pause, results
 let screen = 'demo';
-let waiting = false; // at the top of a run, until the player drops in
+let waiting = false; // at the start of a run, until the player moves
 let best = store.get('best', 0);
 let lessons = store.get('lessons', 0);
 
@@ -98,6 +100,21 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && screen !== 'demo') ride();
 });
 
+// ---- Timing cue picker, in the pause menu
+for (const box of document.querySelectorAll('.cues')) {
+  for (const [id, name] of CUES) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.dataset.cue = id;
+    b.onclick = () => { view.cueStyle = id; store.set('cue', id); showCue(); };
+    box.append(b);
+  }
+}
+function showCue() {
+  for (const b of document.querySelectorAll('[data-cue]')) b.setAttribute('aria-pressed', b.dataset.cue === view.cueStyle);
+}
+showCue();
+
 // ---- Tune panel
 const refreshers = TUNABLES.map(([key, label, min, max, step]) => {
   const row = document.createElement('label'), out = document.createElement('output'), slider = document.createElement('input');
@@ -111,7 +128,7 @@ const refreshers = TUNABLES.map(([key, label, min, max, step]) => {
   };
   slider.oninput = () => {
     config[key] = Number(slider.value);
-    store.set('tuning', changes());
+    store.set(TUNING, changes());
     refresh();
   };
   refresh();
@@ -119,7 +136,7 @@ const refreshers = TUNABLES.map(([key, label, min, max, step]) => {
 });
 $('defaults').onclick = () => {
   for (const [key] of TUNABLES) config[key] = DEFAULTS[key];
-  store.set('tuning', {});
+  store.set(TUNING, {});
   refreshers.forEach((f) => f());
 };
 $('copy').onclick = async () => {
@@ -161,13 +178,13 @@ function announce(e) {
 
 // Hints follow what the player is doing until they have landed a few tricks.
 function hint() {
-  if (waiting) return 'Touch anywhere and slide right to drop in';
+  if (waiting) return 'Touch anywhere and slide left or right to push off';
   if (lessons >= 3) return '';
-  if (sim.mode === 'air') return sim.airTime - sim.airT < 0.6 ? 'Let go and land' : 'Slide to spin, tap to grab';
+  if (sim.mode === 'air') return sim.airTime - sim.airT < 0.5 ? 'Let go and land' : 'Slide to spin, tap to grab';
   if (sim.mode !== 'ride') return '';
-  if (sim.energy < 0.05) return 'Slide right to get moving';
-  if (sim.energy >= 1 || view.next?.lip) return 'Keep pushing, let go as the ring closes';
-  return 'Slide the other way as the ring closes';
+  if (sim.energy < 0.3 && !view.cue) return 'Rock left and right to build speed';
+  const when = CUES.find(([id]) => id === view.cueStyle)[2];
+  return sim.energy >= 1 || view.cue?.jump ? `Keep pushing, let go ${when}` : `Slide the other way ${when}`;
 }
 
 const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
@@ -199,10 +216,10 @@ let demoDir = 1;
 function autopilot() {
   if (sim.mode === 'air') {
     const left = sim.airTime - sim.airT;
-    return { dir: left > 0.5 ? -sim.side : 0, grab: left > 0.45 && sim.airT > 0.25 ? ['indy', 'melon', 'method'][sim.landed % 3] : null };
+    return { dir: left > 0.42 ? -sim.side : 0, grab: left > 0.4 && sim.airT > 0.25 ? ['indy', 'melon', 'method'][sim.landed % 3] : null };
   }
   const next = sim.predict();
-  if (next?.lip && next.t < 0.06) demoDir = 0;
+  if (next && next.t < 0.04) demoDir = next.lip ? 0 : -Math.sign(sim.v);
   else if (!next) demoDir = Math.sign(sim.v) || 1;
   return { dir: demoDir, grab: null };
 }
@@ -213,10 +230,11 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0);
   last = now;
   renderer.pace(dt);
+  renderer.cam.lift = screen === 'demo' ? Math.min(0.35, $('start').offsetHeight / innerHeight / 2) : 0;
   if (screen === 'play' || screen === 'demo') {
     const demo = screen === 'demo';
     const state = input.read(sim);
-    if (waiting && state.dir > 0) waiting = false;
+    if (waiting && state.dir) waiting = false;
     if (!demo && waiting) owed = 0;
     else for (owed += dt; owed >= STEP; owed -= STEP) {
       sim.step(demo ? autopilot() : state);

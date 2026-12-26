@@ -1,6 +1,7 @@
 // Turns simulation state into a scene: rider pose, camera, props, particles.
 // Reads the sim, never changes it.
-import { CELL, FOOT_Y, POSES, PROPS, YAWS } from './sprites.js';
+import { CELL, FAN_H, FAN_W, FOOT_Y, OUTFITS, POSES, PROPS, YAWS, fanCell } from './sprites.js';
+import { drawCue, drawGround } from './cues.js';
 import { surfaceAt, slopeAt, lipS } from './sim.js';
 
 const PX = 1 / 21; // metres per sprite pixel
@@ -11,7 +12,8 @@ const near = (from, to) => from + mod(to - from + 180, 360) - 180;
 const hash = (n) => mod(Math.sin(n * 127.1) * 43758.5453, 1);
 
 export class View {
-  constructor(reduceMotion) {
+  constructor(reduceMotion, cueStyle) {
+    this.cueStyle = cueStyle;
     this.calm = reduceMotion;
     this.reset();
   }
@@ -23,8 +25,12 @@ export class View {
     this.particles = [];
     this.trail = [];
     this.glow = 0;
+    this.cue = null;
+    this.turnS = 1;
     this.lipHit = 0;
     this.shake = 0;
+    this.rush = 0;
+    this.reaction = null; // { mood, t, z, power, time }
   }
 
   event(e, sim) {
@@ -36,6 +42,14 @@ export class View {
       this.burst(sim, e.quality === 'clean' ? 18 : 30, 3);
       if (!this.calm) this.shake = Math.min(0.25, e.height * 0.05);
     }
+    // The crowd answers the trick: bigger tricks get louder, longer, higher cheers.
+    if (e.type === 'land') {
+      const power = Math.min(1, 0.25 + e.points / 5000);
+      this.reaction = { mood: 'cheer', t: sim.t, z: sim.z, power, time: 0.8 + power * 1.8 };
+      if (power > 0.6 && e.quality === 'clean') this.confetti(sim);
+    }
+    if (e.type === 'bail') this.reaction = { mood: 'shock', t: sim.t, z: sim.z, power: 1, time: 1.6 };
+    if (e.type === 'done') this.reaction = { mood: 'cheer', t: sim.t, z: sim.z, power: 1, time: 1e9 };
     if (e.type === 'launch') this.burst(sim, e.quality === 'perfect' ? 26 : 12, 4, e.quality === 'perfect' ? YELLOW : WHITE);
     if (e.type === 'pump' && e.quality === 'perfect') this.burst(sim, 14, 3, YELLOW);
     if (e.type === 'bail') {
@@ -43,6 +57,33 @@ export class View {
       this.burst(sim, 50, 5);
       if (!this.calm) this.shake = 0.5;
     }
+  }
+
+  confetti(sim) {
+    const { c } = sim, colors = [[1, 0.18, 0.53], [1, 0.81, 0.2], [0.13, 0.7, 0.84], [0.94, 0.27, 0.17]];
+    for (let i = 0; i < 70; i++) {
+      const side = i % 2 ? 1 : -1;
+      this.particles.push({
+        x: side * (c.flatHalf + c.radius + 1.5 + Math.random() * 2), y: c.radius + 1.8, z: sim.z + 2 + Math.random() * 26,
+        vx: -side * Math.random() * 3, vy: 5 + Math.random() * 5, vz: Math.random() * 6, drag: 1.6,
+        life: 1.2 + Math.random() * 0.8, size: 0.12 + Math.random() * 0.08, color: colors[i % 4],
+      });
+    }
+  }
+
+  /** What one spectator is doing. A reaction ripples outward from where it happened. */
+  mood(sim, z, n) {
+    const r = this.reaction;
+    if (r) {
+      const since = sim.t - r.t - Math.abs(z - r.z) / 60 - n * 0.15;
+      if (since > 0 && since < r.time * (0.7 + n * 0.5)) return [r.mood, r.power, since];
+    }
+    if (sim.mode === 'air' && Math.abs(z - sim.z) < 45) {
+      // Arms go up along the pipe once a jump is clearly a big one.
+      if (sim.maxH > 3 + n * 2.5) return ['cheer', 0.35, sim.airT];
+      if (sim.airT > 0.1 + n * 0.25) return ['watch', 0, 0];
+    }
+    return ['idle', 0, 0];
   }
 
   target(fakie) {
@@ -75,7 +116,7 @@ export class View {
     const riding = sim.mode === 'ride' || sim.mode === 'stall';
     if (riding) {
       const to = near(this.heading, this.target(this.fakie));
-      this.heading += (to - this.heading) * Math.min(1, dt * 7);
+      this.heading += (to - this.heading) * Math.min(1, dt * 11);
       if (Math.abs(sim.v) > 4 && Math.random() < Math.abs(sim.v) * dt * 5) this.burst(sim, 1, 1.2);
       const last = this.trail.at(-1);
       if (!last || sim.z - last.z > 0.12) this.trail.push({ s: sim.s, z: sim.z, cut: this.cut });
@@ -84,30 +125,48 @@ export class View {
     while (this.trail.length && sim.z - this.trail[0].z > 12) this.trail.shift();
 
     for (const p of this.particles) {
-      p.life -= dt; p.vy -= 9 * dt;
+      p.life -= dt; p.vy -= 12 * dt;
+      if (p.drag) { const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= k; p.vz *= k; }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     }
     this.particles = this.particles.filter((p) => p.life > 0).slice(-300);
 
-    this.next = sim.predict();
-    const ready = this.next?.lip && sim.dir === Math.sign(sim.v);
-    this.ringColor = !ready ? WHITE : this.next.t <= sim.c.popPerfect ? YELLOW : ORANGE;
-    this.glow = sim.mode === 'stall' ? 1 : ready ? 1 - this.next.t / 0.8 : 0;
+    this.cue = this.findCue(sim);
+    this.glow = this.cue?.jump ? Math.min(1, 1.1 - this.cue.t / 0.6) : 0;
 
-    const [x, y] = this.place(sim), k = 1 - Math.exp(-dt * 7);
+    const [x, y] = this.place(sim), k = 1 - Math.exp(-dt * 10);
     cam.x += (x * 0.55 - cam.x) * k;
     cam.y += (3.4 + y * 0.62 - cam.y) * k;
+    // The view widens with speed.
+    const speed = this.calm ? 0 : Math.min(1, Math.abs(sim.mode === 'air' ? sim.vy : sim.v) / 20);
+    this.rush += (speed - this.rush) * (1 - Math.exp(-dt * 5));
+    cam.wide = 1 + this.rush * 0.16;
     this.shake *= Math.exp(-dt * 9);
     cam.shake = this.shake;
+  }
+
+  /** What the player should do next, gone as soon as they have done it. */
+  findCue(sim) {
+    const { c } = sim, lip = lipS(c);
+    if (sim.mode === 'stall') return { t: sim.timer - c.popLate, jump: true, dir: 0, s: sim.s, from: sim.s - sim.side };
+    if (sim.mode !== 'ride') return null;
+    // Just past the turn and not switched yet: still time, but late.
+    const since = sim.t - sim.apexT;
+    if (!sim.pumpUsed && since < c.pumpGood) return { t: -since, jump: false, dir: sim.apexDir, s: this.turnS, from: this.turnS };
+    const next = sim.predict(0.6), way = Math.sign(sim.v);
+    if (!next || sim.dir === -way || (next.lip && sim.dir !== way)) return null;
+    this.turnS = next.s;
+    return { t: next.t, jump: next.lip, dir: -way, s: Math.min(lip, Math.abs(next.s)) * way, from: next.from };
   }
 
   scene(sim) {
     const side = Math.sign(sim.v) || sim.side;
     return {
       config: sim.c, z: sim.z,
-      glow: this.glow, glowSide: side, glowColor: this.glow ? (sim.mode === 'stall' ? YELLOW : this.ringColor) : WHITE,
+      glow: this.glow, glowSide: side, glowColor: this.cue && this.cue.t <= sim.c.popPerfect ? YELLOW : ORANGE,
       ground: (r) => this.ground(r, sim),
       sprites: (r) => { this.props(r, sim); this.rider(r, sim); this.sparks(r, sim); },
+      overlay: (r) => drawCue(this.cueStyle, r, this.cue, sim.c, this.place(sim)),
     };
   }
 
@@ -125,6 +184,7 @@ export class View {
       const a = this.trail[i - 1], b = this.trail[i];
       if (!b.cut) this.patch(r, sim.c, [a.s - w, a.s + w], [b.s - w, b.s + w], sim.z - a.z, sim.z - b.z, blue);
     }
+    drawGround(this.cueStyle, r, this.cue, sim.c);
     const s = sim.mode === 'air' ? sim.side * (lip - 0.5) : sim.s;
     const size = sim.mode === 'air' ? Math.max(0.25, 0.7 - sim.h * 0.07) : 0.7;
     for (const [hw, hd] of [[1, 0.25], [0.75, 0.42]]) {
@@ -134,21 +194,29 @@ export class View {
 
   props(r, sim) {
     const { c } = sim, edge = c.flatHalf + c.radius, base = c.radius;
-    const stand = (name, x, z, k = 1, hop = 0) => {
+    const stand = (name, x, z, k = 1) => {
       const [u, v, w, h] = PROPS[name];
-      r.billboard(x, base + (h * PX * k) / 2 - 0.1 + hop, sim.z - z, w * PX * k, h * PX * k, [u, v, w, h], [1, 1, 1, fade(z)]);
+      r.billboard(x, base + (h * PX * k) / 2 - 0.1, sim.z - z, w * PX * k, h * PX * k, [u, v, w, h], [1, 1, 1, fade(z)]);
     };
     // Scenery fades in far away and out as it reaches the camera.
-    const fade = (z) => Math.max(0, Math.min(1, (sim.z + 150 - z) / 40, (z - sim.z + 7.5) / 2.5));
+    const fade = (z) => Math.max(0, Math.min(1, (sim.z + 150 - z) / 40, (z - sim.z + 7) / 3));
     for (let i = Math.ceil((sim.z + 150) / 3); i * 3 > sim.z - 10; i--) {
       for (const side of [-1, 1]) {
         const n = hash(i * 2 + side * 0.31);
         const z = i * 3 + n * 2;
-        stand(n > 0.5 ? 'pine' : 'pine2', side * (edge + 4.5 + n * 17), z, 1.3 + hash(i + side) * 0.9);
-        const crowd = z < 25 || z > c.runLength - 35 || hash(Math.floor(i / 6) + side * 9) > 0.72;
-        if (crowd && hash(i * 5 + side) > 0.35) {
-          const hop = this.calm ? 0 : Math.abs(Math.sin(sim.t * 5 + n * 9)) * 0.16;
-          stand((n * 10) % 1 > 0.5 ? 'fan' : 'fan2', side * (edge + 1.3 + n * 2), z, 1, hop);
+        stand(n > 0.5 ? 'pine' : 'pine2', side * (edge + 5 + n * 17), z, 1.3 + hash(i + side) * 0.9);
+        // Spectators bunch up, with a full house at the start and finish.
+        const full = z < 40 || z > c.runLength - 50;
+        const count = full ? 3 : Math.floor(hash(Math.floor(i / 4) * 3 + side * 9) * 4);
+        for (let k = 0; k < count; k++) {
+          const m = hash(i * 7 + k * 1.7 + side * 0.23), fz = i * 3 + k + m * 0.8;
+          const [mood, power, since] = this.mood(sim, fz, m);
+          const beat = since * (7 + m * 2), jump = this.calm ? 0 : Math.abs(Math.sin(beat)) * (0.1 + power * 0.5);
+          const pose = mood === 'cheer' && !this.calm && Math.sin(beat * 0.5) > 0 ? 'cheer2' : mood;
+          const [u, v, w, h] = fanCell(Math.floor(hash(i * 3.3 + k * 5.1 + side) * OUTFITS.length), pose);
+          const sway = mood === 'idle' && !this.calm ? Math.sin(sim.t * 2 + m * 20) * 0.02 : 0;
+          r.billboard(side * (edge + 1.2 + (k % 2) * 0.9 + m * 0.5), base + (FAN_H * PX) / 2 - 0.1 + (mood === 'cheer' ? jump : sway),
+            sim.z - fz, FAN_W * PX, FAN_H * PX, side < 0 ? [u, v, w, h] : [u + w, v, -w, h], [1, 1, 1, fade(fz)]);
         }
       }
       if (i % 5 === 0) { stand('flag', edge + 0.6, i * 3); stand('flag', -edge - 0.3, i * 3); }
@@ -184,13 +252,5 @@ export class View {
 
   sparks(r, sim) {
     for (const p of this.particles) r.billboard(p.x, p.y, sim.z - p.z + 0.4, p.size, p.size, null, [...p.color, 1]);
-    // Timing ring: closes onto the rider as the turn or the lip arrives.
-    if (!this.next || sim.energy < 0.12) return;
-    const [x, y] = this.place(sim), radius = 1.25 + this.next.t * 3.2, z = 0.6;
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      r.billboard(x + Math.cos(a) * radius, y + Math.sin(a) * radius, z, 0.15, 0.15, null, [0.06, 0.1, 0.2, 1]);
-      r.billboard(x + Math.cos(a) * radius, y + Math.sin(a) * radius, z + 0.01, 0.1, 0.1, null, [...this.ringColor, 1]);
-    }
   }
 }

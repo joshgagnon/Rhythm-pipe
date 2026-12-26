@@ -49,7 +49,7 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 @keyframes pop { 0% { transform: scale(.7); } 12% { transform: scale(1.1); } 20%, 70% { transform: none; opacity: 1; } 100% { transform: translateY(-24px); opacity: 0; } }
 #hint {
   position: fixed; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 8px 14px;
-  bottom: 186px;
+  bottom: 120px;
   background: var(--ink); color: var(--snow); text-align: center; pointer-events: none;
 }
 #hint:empty, .idle #hint, .idle #hud, .idle #stick, .idle #callout { display: none; }
@@ -62,8 +62,13 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 }
 .panel p { margin: 0; }
 .panel .row > * { flex: 1; }
+#bestLine:empty { display: none; }
+.cueTitle { margin-bottom: -8px; }
+.cues { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.cues button { padding: 4px 2px; }
+.cues [aria-pressed=true] { background: var(--yellow); transform: translateY(4px); box-shadow: none; }
 h1, h2 { margin: 0; line-height: 1; font-weight: 400; }
-h1 { font-size: clamp(56px, 17vw, 84px); color: var(--red); }
+h1 { font-size: clamp(48px, 14vw, 72px); color: var(--red); }
 h2 { font-size: 44px; }
 #total { font-size: 80px; line-height: 1; font-weight: 400; color: var(--red); }
 dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }

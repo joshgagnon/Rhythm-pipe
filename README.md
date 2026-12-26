@@ -20,11 +20,11 @@ node tools/tune.js     # how a run goes for players of different skill
 | Grab, in the air | Tap: Indy, then Melon, then Method. A second finger can tap while the first spins | J, K, L |
 | Pause | Button | P or Esc |
 
-1. **Pump.** You start high on the left wall; steer right to drop in. Steer the way you are riding and reverse as you turn at the top of the wall. Well-timed switches add speed.
+1. **Pump.** You start standing still, so rock left and right a few times. Steer the way you are riding and reverse as you turn at the top of the wall. Well-timed switches add speed.
 2. **Pop.** Past the Jump mark on the gauge you have enough speed to leave the pipe. Hold up the wall and let go just before the lip. Hold on too long and you tap the lip and drop back in.
 3. **Trick.** Spin and grab, then let go so the board lines up before you land.
 
-The ring around the rider closes on the moment to act: white for a switch, orange then yellow for a jump.
+A timing cue shows the moment to act: purple for a switch, orange for a jump, yellow for now. The default is a meter under the rider: act when the marker reaches the bright band. Rings, line and arrow are alternatives in the pause menu (`src/cues.js`).
 
 ## Code
 
@@ -32,7 +32,7 @@ The ring around the rider closes on the moment to act: white for a switch, orang
 |---|---|---|
 | `src/config.js` | Every gameplay number | A `Resource` |
 | `src/sim.js` | The whole game: physics, timing, tricks, score | `_physics_process` at 120 Hz |
-| `src/view.js` | Pose, camera, props, particles, timing ring | Scene nodes, `Sprite3D` |
+| `src/view.js`, `src/cues.js` | Pose, camera, crowd, particles, timing cues | Scene nodes, `Sprite3D` |
 | `src/renderer.js` | WebGL2 pipe and sprites: pixel art textures at full resolution, smoothed edges | `MeshInstance3D`, `Sprite3D` with mipmaps, MSAA |
 | `src/sprites.js` | Generates the pixel art | Import the PNGs from `tools/export-sprites.js` |
 | `src/input.js`, `src/audio.js`, `src/main.js` | Controls, synth, screens | Input map, audio players, UI |

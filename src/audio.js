@@ -70,6 +70,27 @@ export class Audio {
     s.start(t, Math.random() * 0.5, length);
   }
 
+  /** A crowd made of filtered noise: `bright` is the vowel, `slide` where it ends up. */
+  crowd(gain, length, bright, slide = 1) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const [mul, level] of [[1, 1], [2.3, 0.5]]) {
+      const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+      s.buffer = this.noise;
+      s.loop = true;
+      f.type = 'bandpass';
+      f.Q.value = 2.5;
+      f.frequency.setValueAtTime(bright * mul, t);
+      f.frequency.linearRampToValueAtTime(bright * mul * slide, t + length);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(gain * level, t + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      s.connect(f).connect(g).connect(this.master);
+      s.start(t, Math.random() * 0.8);
+      s.stop(t + length);
+    }
+  }
+
   event(e) {
     const chord = (notes, gap, o) => notes.forEach((n, i) => this.tone(hz(n), { at: i * gap, ...o }));
     switch (e.type) {
@@ -81,19 +102,22 @@ export class Audio {
       case 'pump': this.tone(hz(e.quality === 'perfect' ? 24 : 12), { length: 0.12, gain: 0.08 }); break;
       case 'lip': this.tone(90, { length: 0.08, gain: 0.2 }); break;
       case 'launch':
+        if (e.speed > 9) this.crowd(0.25, 1.2, 420, 1.5);
         if (e.quality === 'perfect') chord([12, 15, 19, 24], 0.05, { length: 0.25, gain: 0.09 });
         else chord([7, 12], 0.06, { length: 0.2, gain: 0.07 });
         break;
       case 'land':
         this.tone(110, { type: 'sine', to: 38, length: 0.3, gain: 0.8 });
         this.hiss(0.25, 0.3, 1200);
+        { const power = Math.min(1, 0.25 + e.points / 5000); this.crowd(power * 0.7, 0.8 + power * 1.8, 850, 1.15); }
         if (e.quality === 'clean') chord([0, 7, 12, 15], 0, { type: 'triangle', length: 0.5, gain: 0.13 });
         break;
       case 'bail':
+        this.crowd(0.6, 1.3, 620, 0.55);
         this.hiss(0.7, 0.45, 500);
         this.tone(300, { type: 'sawtooth', to: 50, length: 0.6, gain: 0.14 });
         break;
-      case 'done': chord([0, 7, 12, 15, 19, 24], 0.1, { length: 0.5, gain: 0.1 }); break;
+      case 'done': this.crowd(0.7, 3.5, 850, 1.1); chord([0, 7, 12, 15, 19, 24], 0.1, { length: 0.5, gain: 0.1 }); break;
     }
   }
 }

@@ -6,20 +6,35 @@ export const YAWS = 32;
 export const POSES = ['ride', 'crouch', 'air', 'indy', 'melon', 'method', 'bail'];
 export const FOOT_Y = 41; // row of the board's base within a cell
 
-// Extra sprites sit on a row under the rider: [column, row, width, height] in pixels.
+// Scenery sits on a row under the rider: [column, row, width, height] in pixels.
 // Gaps between them stop neighbours bleeding in when they shrink with distance.
 const PROP_Y = POSES.length * CELL;
 export const PROPS = {
   pine: [0, PROP_Y, 48, 80],
   pine2: [56, PROP_Y, 48, 80],
   flag: [112, PROP_Y, 24, 48],
-  fan: [144, PROP_Y, 24, 36],
-  fan2: [176, PROP_Y, 24, 36],
   banner: [208, PROP_Y, 224, 40],
   post: [440, PROP_Y, 12, 80],
 };
 export const ATLAS_W = CELL * YAWS;
-export const ATLAS_H = PROP_Y + 88;
+
+// Words shown at the moment to act.
+export const LABELS = { letgo: [472, PROP_Y, 88, 20], switch: [472, PROP_Y + 32, 88, 20] };
+
+// Spectators: one row, every mood of every outfit. They face right; flip for left.
+export const FAN_W = 32, FAN_H = 48;
+export const MOODS = ['idle', 'watch', 'cheer', 'cheer2', 'shock'];
+export const OUTFITS = [
+  { coat: '#22b3d6', dark: '#147a9c', trim: '#ffffff', pants: '#22305c', hat: 'pom', hatColor: '#ff2e88', skin: '#f0b48c', hair: '#5a3424' },
+  { coat: '#ffcf33', dark: '#cf9414', trim: '#22305c', pants: '#3b3f4d', hat: 'band', hatColor: '#f0452b', skin: '#8a5636', hair: '#1c1512' },
+  { coat: '#8f5bd6', dark: '#6237a3', trim: '#ffcf33', pants: '#1d2b4f', hat: 'long', hatColor: '#e2a03a', skin: '#ffcaa3', hair: '#e2a03a' },
+  { coat: '#f4f7fb', dark: '#b7c8da', trim: '#f0452b', pants: '#a82323', hat: 'helmet', hatColor: '#22305c', skin: '#c98658', hair: '#22305c' },
+  { coat: '#39b27a', dark: '#1f7d56', trim: '#fff08a', pants: '#22305c', hat: 'pom', hatColor: '#ffcf33', skin: '#5f3a26', hair: '#1c1512' },
+  { coat: '#ff7348', dark: '#c4421f', trim: '#dff3fb', pants: '#2d5c7a', hat: 'band', hatColor: '#22b3d6', skin: '#f3c09a', hair: '#a3421f' },
+];
+const FAN_Y = PROP_Y + 88;
+export const fanCell = (outfit, mood) => [(outfit * MOODS.length + MOODS.indexOf(mood)) * FAN_W, FAN_Y, FAN_W, FAN_H];
+export const ATLAS_H = FAN_Y + FAN_H + 8;
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 // Each material: shadow, base, light
@@ -143,8 +158,65 @@ function pine(put, w, h, seed) {
   }
 }
 
-// 5x7 letters, only the ones the banner needs.
+function spectator(put, look, mood, outfit) {
+  const grid = new Map();
+  const dot = (x, y, c) => { if (x > 0 && y > 0 && x < FAN_W - 1 && y < FAN_H - 1) grid.set(y * FAN_W + x, c); };
+  const box = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) dot(x + i, y + j, c); };
+  // An arm from shoulder to hand, three pixels thick, with a mitten on the end.
+  const arm = (x0, y0, x1, y1, c) => {
+    for (let i = 0; i <= 12; i++) box(Math.round(x0 + ((x1 - x0) * i) / 12) - 1, Math.round(y0 + ((y1 - y0) * i) / 12) - 1, 3, 3, c);
+    box(x1 - 1, y1 - 2, 4, 4, look.trim);
+  };
+  const { coat, dark, trim, pants, hat, hatColor, skin, hair } = look;
+  const up = mood === 'cheer' || mood === 'cheer2', y = up ? 0 : 1;
+
+  // Far arm goes behind the body.
+  if (mood === 'cheer') arm(20, 21, 26, 7, dark);
+  if (mood === 'cheer2') arm(20, 21, 22, 5, dark);
+  if (mood === 'watch') arm(20, 22, 27, 14, dark);
+  if (hat === 'long') { box(10, 11 + y, 4, 13, hair); box(9, 14 + y, 2, 8, hair); }
+
+  box(11, 35, 4, 9, pants); box(17, 35, 4, 9, pants);
+  box(11, 35, 1, 9, '#0f1a33'); box(17, 35, 1, 9, '#0f1a33');
+  box(10, 43, 6, 3, '#4a3b36'); box(17, 43, 6, 3, '#4a3b36');
+  box(10, 20 + y, 12, 16, coat); box(10, 20 + y, 3, 16, dark); box(11, 34, 11, 2, dark);
+  box(16, 21 + y, 1, 14, trim); // zip
+  if (outfit % 2) box(10, 26 + y, 12, 3, trim); // chest stripe
+  else { box(12, 29 + y, 3, 1, dark); box(18, 29 + y, 3, 1, dark); } // pockets
+  box(11, 18 + y, 10, 3, hatColor); // scarf
+  if (outfit % 3 === 0) box(11, 21 + y, 3, 6, hatColor);
+
+  // Head, turned slightly towards the pipe.
+  box(12, 9 + y, 10, 9, skin);
+  box(12, 9 + y, 2, 8, hair);
+  box(17, 12 + y, 1, 2, '#0f1a33'); box(20, 12 + y, 1, 2, '#0f1a33');
+  if (up) { box(17, 15 + y, 4, 2, '#7a1f2b'); dot(18, 15 + y, '#ffffff'); dot(19, 15 + y, '#ffffff'); }
+  else if (mood === 'shock') { box(18, 15 + y, 2, 3, '#7a1f2b'); box(17, 11 + y, 1, 3, '#0f1a33'); box(20, 11 + y, 1, 3, '#0f1a33'); }
+  else box(18, 16 + y, 3, 1, '#8c4636');
+
+  if (hat === 'pom') { box(11, 5 + y, 11, 5, hatColor); box(12, 4 + y, 9, 1, hatColor); box(11, 8 + y, 12, 2, trim); box(15, 1 + y, 4, 3, trim); }
+  if (hat === 'band') { box(12, 5 + y, 10, 4, hair); box(11, 7 + y, 3, 8, hair); box(12, 8 + y, 10, 2, hatColor); }
+  if (hat === 'long') { box(11, 5 + y, 11, 4, hair); box(12, 4 + y, 9, 1, hair); }
+  if (hat === 'helmet') { box(11, 4 + y, 12, 6, hatColor); box(12, 3 + y, 10, 1, hatColor); box(11, 9 + y, 2, 6, hatColor); box(16, 6 + y, 7, 3, '#22b3d6'); box(17, 6 + y, 2, 1, '#ffffff'); }
+
+  if (mood === 'idle') { arm(11, 23, 9, 33, dark); arm(21, 23, 23, 33, coat); }
+  if (mood === 'watch') arm(11, 23, 9, 33, dark);
+  if (mood === 'cheer') arm(11, 21, 5, 7, coat);
+  if (mood === 'cheer2') arm(11, 21, 9, 5, coat);
+  if (mood === 'shock') { arm(11, 23, 7, 17, dark); arm(8, 17, 11, 10, coat); arm(21, 23, 26, 17, coat); arm(25, 17, 22, 10, coat); }
+
+  for (let j = 0; j < FAN_H; j++) for (let i = 0; i < FAN_W; i++) {
+    const c = grid.get(j * FAN_W + i), has = (di, dj) => grid.has((j + dj) * FAN_W + i + di);
+    if (c) put(i, j, hex(c));
+    else if (has(-1, 0) || has(1, 0) || has(0, -1) || has(0, 1)) put(i, j, INK);
+  }
+}
+
+// 5x7 letters, only the ones the banner and labels need.
 const FONT = {
+  L: '10000100001000010000100001000011111', O: '01110100011000110001100011000101110',
+  G: '01111100001000010011100011000101111', S: '01111100001000001110000010000111110',
+  W: '10001100011000110101101011101110001', C: '01111100001000010000100001000001111',
   R: '11110100011000111110101001001010001', H: '10001100011000111111100011000110001',
   Y: '10001100010101000100001000010000100', T: '11111001000010000100001000010000100',
   M: '10001110111010110101100011000110001', P: '11110100011000111110100001000010000',
@@ -170,13 +242,12 @@ export function buildAtlas() {
   box(put('flag'), 3, 0, 2, 48, '#22305c');
   for (let y = 0; y < 14; y++) box(put('flag'), 5, 1 + y, 16 - Math.abs(y - 7), 1, y < 7 ? '#ff5a36' : '#d63a28');
 
-  for (const [name, coat, dark, hat] of [['fan', '#22b3d6', '#147a9c', '#ff2e88'], ['fan2', '#ffcf33', '#cf9414', '#22305c']]) {
-    const p = put(name);
-    box(p, 8, 24, 3, 11, '#22305c'); box(p, 13, 24, 3, 11, '#141d3a');
-    box(p, 7, 12, 10, 13, coat); box(p, 14, 12, 3, 13, dark);
-    box(p, 3, 3, 3, 11, coat); box(p, 18, 5, 3, 10, dark); box(p, 5, 11, 14, 3, coat);
-    box(p, 9, 5, 7, 7, '#e8a47c'); box(p, 8, 2, 9, 5, hat); box(p, 9, 7, 7, 2, '#0f1a33');
-  }
+  OUTFITS.forEach((look, outfit) => {
+    for (const mood of MOODS) {
+      const [x, y] = fanCell(outfit, mood);
+      spectator(at(x, y), look, mood, outfit);
+    }
+  });
 
   const b = put('banner');
   box(b, 0, 0, 224, 40, '#0f1a33'); box(b, 2, 2, 220, 36, '#f0452b'); box(b, 2, 32, 220, 6, '#a82323');
@@ -185,6 +256,13 @@ export function buildAtlas() {
       if (bit === '1') box(b, 14 + n * 18 + (k % 5) * 3, 6 + Math.floor(k / 5) * 3, 3, 3, '#ffffff');
     });
   });
+  for (const [name, word] of [['letgo', 'LET GO'], ['switch', 'SWITCH']]) {
+    const p = at(LABELS[name][0], LABELS[name][1]);
+    box(p, 0, 0, 88, 20, '#0f1a33');
+    [...word].forEach((ch, n) => [...(FONT[ch] || '')].forEach((bit, k) => {
+      if (bit === '1') box(p, 9 + n * 12 + (k % 5) * 2, 3 + Math.floor(k / 5) * 2, 2, 2, '#ffcf33');
+    }));
+  }
   box(put('post'), 0, 0, 12, 80, '#0f1a33');
   for (let y = 0; y < 80; y++) box(put('post'), 2, y, 8, 1, y % 16 < 8 ? '#ffffff' : '#f0452b');
   return { data, width: ATLAS_W, height: ATLAS_H };

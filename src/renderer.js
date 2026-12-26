@@ -98,12 +98,12 @@ void main() {
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.cam = { x: 0, y: 4, shake: 0 };
+    this.cam = { x: 0, y: 4, shake: 0, wide: 1, lift: 0 };
     this.maxRatio = MAX_RATIO;
     this.slow = 0;
     this.n = 0;
     this.sprites = [];
-    this.quads = new Float32Array(FLOATS * 6 * 6000);
+    this.quads = new Float32Array(FLOATS * 6 * 9000);
     const gl = (this.gl = canvas.getContext('webgl2', { alpha: false, antialias: true }));
     if (!gl) throw new Error('WebGL2 is not available');
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
@@ -206,13 +206,19 @@ export class Renderer {
     this.shape = shape;
     const lip = lipS(c), points = [], out = [];
     const add = (s) => points.push([...surfaceAt(c, s), s, slopeAt(c, s)]);
-    points.push([-c.flatHalf - c.radius - 90, c.radius, -lip - 90, 0], [-c.flatHalf - c.radius, c.radius, -lip - 0.001, 0]);
+    points.push([-c.flatHalf - c.radius - 1600, c.radius, -lip - 1600, 0], [-c.flatHalf - c.radius, c.radius, -lip - 0.001, 0]);
     for (let i = 24; i >= 0; i--) add(-c.flatHalf - ((lip - c.flatHalf) * i) / 24);
     for (let i = 0; i <= 24; i++) add(c.flatHalf + ((lip - c.flatHalf) * i) / 24);
-    points.push([c.flatHalf + c.radius, c.radius, lip + 0.001, 0], [c.flatHalf + c.radius + 90, c.radius, lip + 90, 0]);
+    points.push([c.flatHalf + c.radius, c.radius, lip + 0.001, 0], [c.flatHalf + c.radius + 1600, c.radius, lip + 1600, 0]);
+    // Cut into lengths so only the first, off to the sides of the view, crosses the
+    // camera plane. Clipping one long strip opened hairline cracks between neighbours.
+    const rows = [14, 4, -20, -120, -3000];
     for (let i = 1; i < points.length; i++) {
       const [a, b] = [points[i - 1], points[i]];
-      for (const [p, z] of [[a, 14], [b, 14], [a, -3000], [a, -3000], [b, 14], [b, -3000]]) out.push(p[0], p[1], z, p[2], p[3]);
+      for (let k = 1; k < rows.length; k++) {
+        const [n, f] = [rows[k - 1], rows[k]];
+        for (const [p, z] of [[a, n], [b, n], [a, f], [a, f], [b, n], [b, f]]) out.push(p[0], p[1], z, p[2], p[3]);
+      }
     }
     this.pipeCount = out.length / 5;
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.pipeBuffer);
@@ -266,7 +272,7 @@ export class Renderer {
 
   camera() {
     const aspect = this.width / this.height;
-    const ty = Math.max(0.47 / aspect, 0.6), tx = ty * aspect;
+    const ty = Math.max(0.47 / aspect, 0.6) * this.cam.wide, tx = ty * aspect;
     // Portrait has height to spare, so lift the action clear of the thumbs.
     const pitch = aspect < 1 ? 0.3 : 0.2, c = Math.cos(pitch), s = Math.sin(pitch);
     const shake = this.cam.shake;
@@ -274,10 +280,13 @@ export class Renderer {
     const near = 0.5, far = 3200, A = (far + near) / (far - near), D = (-2 * far * near) / (far - near);
     const row = (x, y, z, k = 1) => [x * k, y * k, z * k, -(x * ex + y * ey + z * ez) * k];
     const r0 = row(1, 0, 0, 1 / tx), r1 = row(0, c, -s, 1 / ty), w = row(0, -s, -c);
+    // Lift shifts the picture up, clear of a panel: 1 is half a screen.
+    const { lift } = this.cam;
+    r1.forEach((v, i) => { r1[i] = v + w[i] * lift; });
     const r2 = w.map((v, i) => v * A + (i === 3 ? D : 0));
     this.vp = new Float32Array(16);
     [r0, r1, r2, w].forEach((r, j) => r.forEach((v, i) => { this.vp[i * 4 + j] = v; }));
-    this.horizon = (this.height / 2) * (1 + Math.tan(pitch) / ty);
+    this.horizon = (this.height / 2) * (1 + Math.tan(pitch) / ty + lift);
   }
 
   /** scene: { config, z, glow, glowSide, glowColor, ground(r), sprites(r) } */
@@ -324,6 +333,10 @@ export class Renderer {
     gl.depthMask(false);
     scene.ground(this);
     scene.sprites(this);
+    this.sortSprites();
+    this.flush();
+    gl.disable(gl.DEPTH_TEST); // the timing cue is never hidden by snow
+    scene.overlay(this);
     this.sortSprites();
     this.flush();
     gl.depthMask(true);

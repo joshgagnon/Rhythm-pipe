@@ -27,9 +27,28 @@ test('holding one direction never gets you out of the pipe', () => {
   assert.ok(!sim.drainEvents().some((e) => e.type === 'launch'));
 });
 
-test('a run starts high on the wall and moves at once', () => {
-  assert.ok(new Sim({ ...DEFAULTS }).energy > 0.4);
-  assert.ok(hold(1, 1).v > 6);
+test('a run starts from nothing and needs a few pushes', () => {
+  assert.equal(new Sim({ ...DEFAULTS }).energy, 0);
+  assert.equal(hold(0, 3).s, 0);
+  const { log } = play();
+  const before = log.slice(0, log.findIndex((e) => e.type === 'launch'));
+  assert.ok(before.filter((e) => e.type === 'turn').length >= 2);
+});
+
+test('jumps float at the top and fall faster than they rise', () => {
+  const sim = airborne(12);
+  let rise = 0, fall = 0, top = 0;
+  const heights = [];
+  run(sim, { dir: 0, grab: null }, (s) => {
+    s.vy > 0 ? rise++ : fall++;
+    heights.push(s.h);
+    top = Math.max(top, s.h);
+    return s.mode !== 'air';
+  });
+  assert.ok(fall < rise * 0.9);
+  assert.ok(heights.filter((h) => h > top * 0.8).length > heights.length * 0.4);
+  assert.ok(Math.abs(sim.t - sim.airTime) < 0.05, 'flight time is predicted');
+  assert.ok(Math.abs(sim.v) <= 12, 'falling harder adds no speed');
 });
 
 test('pumping in rhythm reaches the air within six seconds', () => {
@@ -53,8 +72,8 @@ test('a run always finishes with finite numbers', () => {
 
 test('how you leave the lip depends on when you let go', () => {
   const release = (early) => {
-    const sim = new Sim({ ...DEFAULTS, dropIn: 0 });
-    sim.v = 12;
+    const sim = new Sim({ ...DEFAULTS });
+    sim.v = 20;
     sim.dir = 1;
     return run(sim, () => {
       const next = sim.predict();
@@ -67,8 +86,8 @@ test('how you leave the lip depends on when you let go', () => {
 });
 
 test('holding on at the lip drops you back in', () => {
-  const sim = new Sim({ ...DEFAULTS, dropIn: 0 });
-  sim.v = 12;
+  const sim = new Sim({ ...DEFAULTS });
+  sim.v = 20;
   const events = run(sim, { dir: 1, grab: null }, () => sim.v < 0 && sim.mode === 'ride');
   assert.ok(events.some((e) => e.type === 'liptap'));
 });
@@ -77,7 +96,7 @@ test('spinning into the landing bails, letting go in time does not', () => {
   const never = airborne();
   run(never, { dir: 1, grab: null }, (s) => s.mode !== 'air');
   const eased = airborne();
-  const events = run(eased, (s) => ({ dir: s.airT < 0.5 ? 1 : 0, grab: null }), (s) => s.mode !== 'air');
+  const events = run(eased, (s) => ({ dir: s.airT < 0.35 ? 1 : 0, grab: null }), (s) => s.mode !== 'air');
   assert.equal(events.at(-2).type === 'land' || events.some((e) => e.type === 'land'), true);
   assert.equal(eased.mode, 'ride');
   // A held spin lands wherever it lands; across launch speeds some must bail.
@@ -91,7 +110,7 @@ test('spinning into the landing bails, letting go in time does not', () => {
 });
 
 test('grabs name the trick, and holding one into the snow is sketchy', () => {
-  const good = run(airborne(), (s) => ({ dir: 0, grab: s.airT < 0.8 ? 'method' : null }), (s) => s.mode !== 'air');
+  const good = run(airborne(), (s) => ({ dir: 0, grab: s.airT < 0.6 ? 'method' : null }), (s) => s.mode !== 'air');
   assert.equal(good.find((e) => e.type === 'land').name, 'Method');
   assert.equal(good.find((e) => e.type === 'land').quality, 'clean');
   const held = run(airborne(), { dir: 0, grab: 'indy' }, (s) => s.mode !== 'air');
