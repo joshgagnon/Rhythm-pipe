@@ -78,7 +78,7 @@ export class Sim {
       random: randomFrom(seed + 77),
       level: 0, xp: 0,
       t: 0, score: 0, flow: 0, lastTrick: '', best: null, bestHeight: 0,
-      landed: 0, bails: 0, hits: 0, shots: 0, starsBanked: 0,
+      landed: 0, bails: 0, timed: 0, perfects: 0, hits: 0, shots: 0, starsBanked: 0,
       events: [],
     });
     this.begin();
@@ -123,6 +123,10 @@ export class Sim {
   }
 
   emit(type, data = {}) {
+    if (type === 'act') {
+      this.timed++;
+      if (data.quality === 'perfect') this.perfects++;
+    }
     this.events.push({ type, ...data });
   }
 
@@ -146,7 +150,7 @@ export class Sim {
   }
 
   get multiplier() {
-    return 1 + Math.min(this.flow, 20) * 0.1;
+    return 1 + Math.min(this.flow, 20) * 0.1 + (this.c.saves - this.saved) * this.c.dareBonus;
   }
 
   /** Energy as a share of what it takes to reach the lip. 1 or more means airtime. */

@@ -77,7 +77,12 @@ button.main { background: var(--red); color: var(--snow); font-size: 32px; min-h
 #worlds [aria-pressed=true] { background: var(--yellow); transform: translateY(4px); box-shadow: none; }
 #worlds canvas { position: static; width: 32px; height: 32px; image-rendering: pixelated; }
 .panel .row button { padding-inline: 8px; }
-.cueTitle { margin-bottom: -8px; }
+h3 { margin: 6px 0 -6px; font-size: 28px; line-height: 1; font-weight: 400; }
+#build { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; }
+#build:empty { display: none; }
+#build li { display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 8px; font-size: 20px; line-height: 1; min-height: 34px; }
+#build canvas { position: static; width: 32px; height: 32px; image-rendering: pixelated; }
+#build b { font-weight: 400; color: #6237a3; }
 .cues { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .cues button { padding: 4px 2px; }
 .cues [aria-pressed=true] { background: var(--yellow); transform: translateY(4px); box-shadow: none; }

@@ -424,10 +424,11 @@ test('every level has a look, names for its specials and pictures for its cards'
   for (const u of UPGRADES) assert.ok(u.id === 'special' || ICONS[u.id], u.id);
 });
 
-test('a second chance turns a bail into a rough landing, once per level', () => {
+test('daredevil saves one bail per level, and pays until it is used', () => {
   const sim = new Sim({ ...DEFAULTS });
   sim.levels = { save: 1 };
   sim.refresh();
+  assert.ok(Math.abs(sim.multiplier - 1 - DEFAULTS.dareBonus) < 1e-9);
   const crash = () => {
     sim.mode = 'ride'; sim.side = 1; sim.s = lipS(sim.c); sim.v = 10;
     sim.launch('good');
@@ -437,6 +438,7 @@ test('a second chance turns a bail into a rough landing, once per level', () => 
   };
   const one = crash();
   assert.ok(one.includes('saved') && one.includes('land'));
+  assert.equal(sim.multiplier, 1 + sim.flow * 0.1, 'used up');
   assert.ok(crash().includes('bail'));
 });
 

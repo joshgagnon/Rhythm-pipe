@@ -37,7 +37,7 @@ export const UPGRADES = [
     apply(c, n) { c.boostChance = [0, 0.45, 0.65, 0.85, 1][n]; },
   },
   {
-    id: 'save', name: 'Second chance', max: 3, text: 'Saves you from one more bail on every level',
+    id: 'save', name: 'Daredevil', max: 3, text: 'Saves you from a bail on every level. Until you need it, everything scores more',
     apply(c, n) { c.saves = n; },
   },
   {

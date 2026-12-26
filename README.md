@@ -48,7 +48,7 @@ Landings, stars and spectators fill the purple bar. When it is full the run stop
 | Steeper hill | No limit | Builds speed much faster, but swings come quicker and zones shrink |
 | Super spin | No limit | Spins faster and scores more, but is easier to overdo |
 | Crowd boosts | 4 | Perfect jumps get thrown speed, points or a wider zone |
-| Second chance | 3 | Turns a bail into a rough landing, once per level for each pick |
+| Daredevil | 3 | Turns a bail into a rough landing, once per level for each pick. Each one unused adds to the multiplier |
 | Shockwave | 3 | Big clean landings knock spectators in |
 | Slippery edges | 3 | Spectators fall in, to be ridden into for points |
 | Auto blaster | 3 | Shoots spectators along the lip |

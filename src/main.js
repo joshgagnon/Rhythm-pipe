@@ -50,6 +50,7 @@ let starred = store.get('starred', false); // has landed with stars before
 
 function show(next) {
   screen = next;
+  if (next === 'pause') { showRun(); $('menu').scrollTop = 0; }
   $('start').hidden = next !== 'demo';
   $('menu').hidden = next !== 'pause';
   $('upgrade').hidden = next !== 'upgrade';
@@ -166,22 +167,47 @@ function finish() {
   $('next').textContent = `Next: ${next.title}`;
   setTimeout(() => { if (screen === 'results') renderer.load(LOOKS[next.id]); }, 500); // ready before it is needed
   $('total').textContent = sim.score.toLocaleString();
-  const rows = [
-    ['Best run', record ? 'New best!' : best.toLocaleString()],
-    ['Best trick', sim.best ? `${sim.best.name}, ${sim.best.points.toLocaleString()}` : 'None yet'],
-    ['Stars', sim.starsBanked.toLocaleString()],
-    ...(sim.hits + sim.shots ? [['Spectators', (sim.hits + sim.shots).toLocaleString()]] : []),
-    ['Upgrades', `${sim.level}${sim.levels.special ? `, with ${sim.world.special}` : ''}`],
-    ['Highest air', `${sim.bestHeight.toFixed(1)} m`],
-    ['Landed', `${sim.landed} of ${sim.landed + sim.bails}`],
-  ];
-  $('stats').replaceChildren(...rows.flatMap(([a, b]) => {
+  showStats($('stats'), [['Best run', record ? 'New best!' : best.toLocaleString()], ...runStats(),
+    ['Upgrades', `${sim.level}${sim.levels.special ? `, with ${sim.world.special}` : ''}`]]);
+  show('results');
+}
+
+const runStats = () => [
+  ['Best trick', sim.best ? `${sim.best.name}, ${sim.best.points.toLocaleString()}` : 'None yet'],
+  ['Stars', sim.starsBanked.toLocaleString()],
+  ...(sim.hits + sim.shots ? [['Spectators', (sim.hits + sim.shots).toLocaleString()]] : []),
+  ['Highest air', `${sim.bestHeight.toFixed(1)} m`],
+  ['Landed', `${sim.landed} of ${sim.landed + sim.bails}`],
+  ['Perfect timing', sim.timed ? `${Math.round((100 * sim.perfects) / sim.timed)}%` : 'None yet'],
+];
+
+function showStats(list, rows) {
+  list.replaceChildren(...rows.flatMap(([a, b]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = a;
     dd.textContent = b;
     return [dt, dd];
   }));
-  show('results');
+}
+
+/** The pause menu doubles as a look at how the run is going. */
+function showRun() {
+  const picked = Object.entries(sim.levels), left = sim.c.saves - sim.saved;
+  $('build').replaceChildren(...picked.map(([id, n]) => {
+    const item = document.createElement('li'), name = document.createElement('span'), times = document.createElement('b');
+    name.textContent = nameIn(sim.world, id);
+    times.textContent = byId[id].max === 1 ? '' : n === byId[id].max ? 'Max' : `×${n}`;
+    item.append(icon(id), name, times);
+    return item;
+  }));
+  $('noBuild').hidden = picked.length > 0;
+  showStats($('runStats'), [
+    ['Level', `${sim.stage + 1}, ${sim.world.name}`],
+    ['Score', sim.score.toLocaleString()],
+    ['Multiplier', `×${sim.multiplier.toFixed(1)}`],
+    ...(sim.c.saves ? [['Daredevil saves left', `${left} of ${sim.c.saves}`]] : []),
+    ...runStats(),
+  ]);
 }
 
 $('play').onclick = $('again').onclick = $('restart').onclick = ride;
@@ -300,7 +326,7 @@ function hud(state) {
   shownScore += (sim.score - shownScore) * 0.2;
   if (Math.abs(sim.score - shownScore) < 5) shownScore = sim.score;
   set($('score'), Math.round(shownScore).toLocaleString());
-  set($('flow'), sim.flow ? `×${sim.multiplier.toFixed(1)}` : '');
+  set($('flow'), sim.multiplier > 1 ? `×${sim.multiplier.toFixed(1)}` : '');
   $('progress').firstChild.style.transform = `scaleX(${Math.min(1, sim.z / sim.c.runLength)})`;
   $('xp').firstChild.style.transform = `scaleX(${Math.min(1, sim.xp / sim.cost)})`;
   set($('xp').lastChild, `Upgrade ${sim.level + 1}`);

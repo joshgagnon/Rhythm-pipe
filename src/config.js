@@ -89,6 +89,7 @@ export const DEFAULTS = {
 
   // Landing
   saves: 0, // bails turned into rough landings, per level
+  dareBonus: 0.3, // added to the multiplier for each one not used yet
   landClean: 22,
   landSketchy: 55,
   sketchyKeep: 0.75,
