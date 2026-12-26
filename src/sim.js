@@ -27,7 +27,7 @@ export function surfaceAt(c, s) {
 /** Grade a gap in seconds, positive when early. The slack absorbs rounding. */
 function grade(off, w) {
   if (Math.abs(off) <= w.perfect + 1e-6) return 'perfect';
-  if (off <= w.good + 1e-6 && off >= -w.goodLate - 1e-6) return 'good';
+  if (off <= w.good + 1e-6 && off >= -w.good - 1e-6) return 'good';
   return off > 0 ? 'early' : 'late';
 }
 
@@ -60,7 +60,7 @@ export class Sim {
       dir: 0, grab: null,
       side: 1, // wall we last left or are on
       pressT: -9, pressDir: 0, releaseT: -9,
-      apexT: -9, apexDir: 0, pumpUsed: true, cued: false,
+      apexT: -9, apexDir: 0, pumpUsed: true, cued: false, answer: null,
       timer: 0,
       h: 0, vy: 0, launchV: 0, airT: 0, airTime: 1, maxH: 0, pop: 'good',
       spin: 0, spinV: 0, grabs: {},
@@ -88,13 +88,10 @@ export class Sim {
     return found;
   }
 
-  /**
-   * Seconds around the moment for each grade, for a wall met at z.
-   * Late on a jump there is only the short grace at the lip.
-   */
-  windows(jump, z = this.z) {
-    const perfect = this.snowAt(z).window * this.c.window, good = 0.07 + perfect * 1.5;
-    return { perfect, good, goodLate: jump ? Math.max(perfect, 0.06) : good, late: jump ? this.c.popLate : good };
+  /** Seconds either side of the exact moment for each grade, for a wall met at z. */
+  windows(z = this.z) {
+    const perfect = this.snowAt(z).window * this.c.window;
+    return { perfect, good: 0.07 + perfect * 1.5 };
   }
 
   get multiplier() {
@@ -141,26 +138,22 @@ export class Sim {
   }
 
   /**
-   * The player has just answered the timing cue: say how well, straight away.
+   * The player has just answered the timing cue. Graded on exactly what the cue
+   * showed: the moment as predicted before they moved.
    * off is seconds from the exact moment, positive when early.
    */
   act(prev) {
-    const way = Math.sign(this.v), next = this.predict(0.6);
-    if (!next) return;
-    if (prev === way && this.dir === 0 && !next.lip) {
-      // Let go so soon that a sure jump no longer reaches the lip.
-      const missed = this.predict(0.6, prev);
-      if (missed?.lip) this.emit('act', { jump: true, off: missed.t - STEP, quality: 'early' });
-      return;
-    }
-    if (!(next.lip ? prev === way && this.dir !== way : this.dir === -way)) return;
-    const off = next.t - STEP; // this step has already begun
-    const quality = grade(off, this.windows(next.lip, this.z + this.c.forwardSpeed * off));
-    this.emit('act', { jump: next.lip, off, quality });
-    // A well-timed release leaves the snow at once, from just below the lip.
-    if (next.lip && this.dir === 0 && quality !== 'early') {
+    const way = Math.sign(this.v), shown = this.predict(0.6, prev);
+    if (!shown || !(shown.lip ? prev === way : this.dir === -way)) return;
+    const { lead, forwardSpeed } = this.c;
+    const off = shown.t - STEP - lead; // this step has already begun
+    const w = this.windows(this.z + forwardSpeed * shown.t), quality = grade(off, w);
+    this.emit('act', { jump: shown.lip, off, w, quality });
+    if (!shown.lip) this.answer = quality;
+    else if (quality !== 'early') {
+      // A well-timed release leaves the snow at once, from just below the lip.
       this.side = way;
-      this.launch(quality, Math.abs(this.s) - lipS(this.c), next.speed);
+      this.launch(quality, Math.abs(this.s) - lipS(this.c), shown.speed);
     }
   }
 
@@ -193,7 +186,7 @@ export class Sim {
         this.timer = c.popLate;
         this.emit('lip');
       } else {
-        this.launch(grade(this.t - this.releaseT, this.windows(true)));
+        this.launch(grade(this.t - this.releaseT - c.lead, this.windows()));
       }
     }
   }
@@ -201,8 +194,8 @@ export class Sim {
   /** Still holding at the lip: a short grace to let go, otherwise tap it and drop back in. */
   stall(dt) {
     if (this.dir !== this.side) {
-      const off = this.timer - this.c.popLate, quality = grade(off, this.windows(true));
-      this.emit('act', { jump: true, off, quality });
+      const off = this.timer - this.c.popLate - this.c.lead, w = this.windows(), quality = grade(off, w);
+      this.emit('act', { jump: true, off, w, quality });
       return this.launch(quality, this.h);
     }
     this.timer -= dt;
@@ -213,7 +206,7 @@ export class Sim {
       this.v = -this.v * this.c.lipTapKeep;
       this.mode = 'ride';
       this.emit('liptap');
-      this.emit('act', { jump: true, off: -this.c.popLate, quality: 'missed' });
+      this.emit('act', { jump: true, off: -this.c.popLate - this.c.lead, w: this.windows(), quality: 'missed' });
       this.turn(-this.side);
     }
   }
@@ -231,19 +224,23 @@ export class Sim {
   /** Runs every step, so a press just before or just after the turn both count. */
   judgePump() {
     const { c } = this;
-    const w = this.windows(false, this.z - c.forwardSpeed * (this.t - this.apexT));
-    if (!this.pumpUsed && this.t - this.apexT > w.good) {
+    const w = this.windows(this.z - c.forwardSpeed * (this.t - this.apexT));
+    const lead = this.cued ? c.lead : 0; // no cue after a landing, so the moment is touchdown itself
+    if (!this.pumpUsed && this.t - this.apexT > w.good - lead) {
       this.pumpUsed = true;
-      if (this.cued) this.emit('act', { jump: false, off: -w.good, quality: 'missed' });
+      if (this.cued) this.emit('act', { jump: false, off: -w.good, w, quality: 'missed' });
     }
     if (this.pumpUsed || this.dir !== this.apexDir || this.pressDir !== this.apexDir) return;
     this.pumpUsed = true;
-    const off = this.apexT - this.pressT, quality = grade(off, w);
+    // Switched before the turn: that has been graded already, see act().
+    const off = this.apexT - this.pressT - lead, before = this.pressT < this.apexT;
+    const quality = (before && this.answer) || grade(off, w);
+    this.answer = null;
     if (quality === 'early' || quality === 'late') return;
     const perfect = quality === 'perfect';
     this.v += this.apexDir * (perfect ? c.pumpPerfectBoost : c.pumpGoodBoost);
     if (perfect) this.flow++;
-    if (this.cued && this.pressT >= this.apexT) this.emit('act', { jump: false, off: this.apexT - this.pressT, quality });
+    if (this.cued && !before) this.emit('act', { jump: false, off, w, quality });
     this.emit('pump', { quality, cued: this.cued });
   }
 
@@ -270,7 +267,10 @@ export class Sim {
     return (vy > 0 ? c.airGravity : c.fallGravity) * (1 - float);
   }
 
-  /** Stars along the coming flight, one just out of reach, and a big one at a perfect peak. */
+  /**
+   * Stars along the coming flight, from a fixed height up, with the next one always
+   * out of reach. A perfect jump that gets among them finds a big one at its peak.
+   */
   layStars() {
     const { c } = this;
     this.stars = [];
@@ -286,12 +286,16 @@ export class Sim {
       z += c.forwardSpeed * STEP;
       if (h >= next) { add(next, false); next += c.starGap; }
     }
-    if (!this.stars.length) return;
-    if (this.pop === 'perfect') {
+    if (this.pop === 'perfect' && this.stars.length) {
       if (this.stars.length > 1 && this.stars.at(-1).h > h - 0.9) this.stars.pop(); // room for the big one
       add(h + 0.4, true);
-    }
-    else add(Math.max(next, h + 0.9), false);
+    } else add(Math.max(next, h + 0.9), false);
+  }
+
+  /** How visible a star is, 0 to 1: nothing from below, clear once nearly level with it. */
+  starShows(star) {
+    const x = Math.max(0, Math.min(1, (this.h - star.h + this.c.starSight) / (this.c.starSight * 0.65)));
+    return x * x * (3 - 2 * x);
   }
 
   catchStars() {
@@ -399,8 +403,8 @@ export class Sim {
     let { s, v } = this;
     const sign = Math.sign(v), path = [s];
     const found = (t, isLip) => {
-      const window = this.windows(isLip, this.z + this.c.forwardSpeed * t).perfect;
-      return { t, lip: isLip, s, speed: Math.abs(v), from: path[Math.max(0, path.length - 1 - Math.round(window / dt))] };
+      const window = this.windows(this.z + this.c.forwardSpeed * t).perfect;
+      return { t, lip: isLip, s, speed: Math.abs(v), from: path[Math.max(0, path.length - 1 - Math.round((window + this.c.lead) / dt))] };
     };
     for (let t = dt; t < horizon; t += dt) {
       v += this.accel(s, v, dir, this.z + this.c.forwardSpeed * t) * dt;

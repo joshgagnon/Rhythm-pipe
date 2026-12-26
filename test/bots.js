@@ -6,32 +6,39 @@ function rng(seed) {
   return () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
 }
 
-export function play({ error = 0, spin = true, config = {}, seed = 7 } = {}) {
+export function play({ error = 0, spin = true, config = {}, seed = 7, each } = {}) {
   const sim = new Sim({ ...DEFAULTS, ...config });
   sim.reset(seed);
   const rand = rng(seed);
   const log = [];
-  let dir = 1, offset = 0, mode = '';
+  let dir = 1, offset = 0, mode = '', acted = false, apex = sim.apexT;
   while (sim.mode !== 'done' && sim.t < 300) {
     if (sim.mode === 'ride') {
       if (mode && mode !== 'ride') { dir = -sim.side; offset = rand() * error; }
-      const next = sim.predict();
-      if (next && next.t <= Math.max(-offset, next.lip && offset > 0.02 ? 0 : 0.02)) {
-        // Before the turn: let go for a jump, or switch sides if early enough.
-        if (next.lip) dir = 0;
-        else if (offset < 0) dir = -Math.sign(sim.v);
-      } else if (!next && sim.t - sim.apexT >= offset && sim.t - sim.apexT < 1 && dir !== sim.apexDir) {
+      const next = sim.predict(), { lead } = sim.c;
+      if (sim.apexT !== apex) {
+        if (acted) offset = rand() * error;
+        acted = false;
+        apex = sim.apexT;
+      }
+      // Late by `offset` seconds, or early if it is negative.
+      if (next && next.t - lead <= -offset + STEP) {
+        dir = next.lip ? 0 : -Math.sign(sim.v);
+        acted = true;
+      } else if (!next && sim.t - sim.apexT >= offset - lead && sim.t - sim.apexT < 1 && dir !== sim.apexDir) {
         dir = sim.apexDir;
         offset = rand() * error;
       }
     } else if (sim.mode === 'stall') {
-      if (sim.c.popLate - sim.timer >= offset) dir = 0;
+      if (sim.c.popLate - sim.timer >= offset - sim.c.lead) dir = 0;
     } else if (sim.mode === 'air') {
       const left = sim.airTime - sim.airT;
       dir = spin && left > 0.42 ? -sim.side : 0;
     }
     mode = sim.mode;
-    for (const e of sim.drainEvents()) log.push({ t: sim.t, ...e });
+    const events = sim.drainEvents();
+    each?.(sim, events);
+    for (const e of events) log.push({ t: sim.t, ...e });
     const grab = sim.mode === 'air' && sim.airT > 0.15 && sim.airTime - sim.airT > 0.35 ? 'indy' : null;
     sim.step({ dir, grab });
   }

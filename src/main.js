@@ -40,6 +40,7 @@ let screen = 'demo';
 let waiting = false; // at the start of a run, until the player moves
 let best = store.get('best', 0);
 let lessons = store.get('lessons', 0);
+let starred = store.get('starred', false); // has landed with stars before
 
 function show(next) {
   screen = next;
@@ -180,7 +181,7 @@ function announce(e) {
 // Hints follow what the player is doing until they have landed a few tricks.
 function hint() {
   if (waiting) return 'Touch anywhere and slide left or right to push off';
-  if (sim.mode === 'air' && sim.starsHeld && !sim.starsBanked && lessons < 8) return 'Land to keep your stars';
+  if (sim.mode === 'air' && sim.starsHeld && !starred) return 'Land to keep your stars';
   if (lessons >= 3) return '';
   if (sim.mode === 'air') return sim.airTime - sim.airT < 0.5 ? 'Let go and land' : 'Slide to spin, tap to grab';
   if (sim.mode !== 'ride') return '';
@@ -227,7 +228,7 @@ function autopilot() {
     return { dir: left > 0.42 ? -sim.side : 0, grab: left > 0.4 && sim.airT > 0.25 ? ['indy', 'melon', 'method'][sim.landed % 3] : null };
   }
   const next = sim.predict();
-  if (next && next.t < 0.04) demoDir = next.lip ? 0 : -Math.sign(sim.v);
+  if (next && next.t - config.lead < 0.01) demoDir = next.lip ? 0 : -Math.sign(sim.v);
   else if (!next) demoDir = Math.sign(sim.v) || 1;
   return { dir: demoDir, grab: null };
 }
@@ -253,7 +254,8 @@ function frame(now) {
         if (demo) continue;
         audio.event(e);
         announce(e);
-        if (e.type === 'land' && e.name !== 'Straight air' && lessons < 8) store.set('lessons', ++lessons);
+        if (e.type === 'land' && e.stars && !starred) store.set('starred', (starred = true));
+        if (e.type === 'land' && e.name !== 'Straight air' && lessons < 3) store.set('lessons', ++lessons);
       }
     }
     lastDir = state.dir = dir;

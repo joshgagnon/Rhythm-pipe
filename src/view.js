@@ -40,9 +40,8 @@ export class View {
   event(e, sim) {
     if (e.type === 'act') {
       // Held where it was last drawn, whatever the rider and camera do next.
-      const seen = this.cue?.jump === e.jump ? this.cue.t : e.off - sim.c.screenDelay;
       const [x, y] = this.spot || meterSpot(this.place(sim)).map((v, i) => v - (i ? this.cam.y : this.cam.x));
-      this.verdict = { t: e.off, seen, wide: this.cam.wide, w: sim.windows(e.jump, sim.z + sim.c.forwardSpeed * e.off), jump: e.jump, quality: e.quality, age: 0, x, y };
+      this.verdict = { t: e.off, w: e.w, wide: this.cam.wide, jump: e.jump, quality: e.quality, age: 0, x, y };
     }
     // Steering again before the lip can still change a jump; the launch has the last word.
     if (e.type === 'launch' && this.verdict?.jump) this.verdict.quality = e.quality;
@@ -144,6 +143,7 @@ export class View {
   }
 
   update(sim, dt, cam) {
+    const { c } = sim;
     this.cam = cam;
     const riding = sim.mode === 'ride' || sim.mode === 'stall';
     if (riding) {
@@ -164,16 +164,14 @@ export class View {
     this.particles = this.particles.filter((p) => p.life > 0).slice(-300);
 
     this.cue = this.findCue(sim);
-    // Shown early by as long as the screen and touch take, so acting on what you see is on time.
-    if (this.cue) this.cue.t -= sim.c.screenDelay;
     if (this.verdict && ((this.verdict.age += dt) > verdictTime(this.verdict.quality) || (this.cue && this.verdict.age > 0.4))) this.verdict = null;
     this.glow = this.cue?.jump ? Math.min(1, 1.1 - this.cue.t / 0.6) : 0;
 
     const [x, y] = this.place(sim), k = 1 - Math.exp(-dt * 10);
     cam.x += (x * 0.55 - cam.x) * k;
-    // A jump high enough for stars pulls the view back until the rider is nearly down.
-    const reveal = sim.mode === 'air' && sim.stars.length > 0 && (sim.vy > 0 ? sim.h > 0.8 : sim.h > 2.5);
-    this.zoom += ((reveal ? 1 : 0) - this.zoom) * (1 - Math.exp(-dt * (reveal ? 7 : 4)));
+    // The higher the jump, the further back the view goes, on its way up to the stars.
+    const height = sim.mode === 'air' ? Math.max(0, Math.min(1, (sim.h - 3) / (c.starFrom - 3))) : 0;
+    this.zoom += (height * height * (3 - 2 * height) - this.zoom) * (1 - Math.exp(-dt * 6));
     cam.y += (3.4 + y * 0.62 + this.zoom * 1.2 - cam.y) * k;
     // The view widens with speed.
     const speed = this.calm ? 0 : Math.min(1, Math.abs(sim.mode === 'air' ? sim.vy : sim.v) / 20);
@@ -198,16 +196,16 @@ export class View {
   /** What the player should do next, gone as soon as they have done it. */
   findCue(sim) {
     const { c } = sim, lip = lipS(c);
-    if (sim.mode === 'stall') return { t: sim.timer - c.popLate, w: sim.windows(true), jump: true, dir: 0, s: sim.s, from: sim.s - sim.side };
+    if (sim.mode === 'stall') return { t: sim.timer - c.popLate - c.lead, w: sim.windows(), jump: true, dir: 0, s: sim.s, from: sim.s - sim.side };
     if (sim.mode !== 'ride') return null;
     // Just past the turn and not switched yet: still time, but late.
     const since = sim.t - sim.apexT;
-    const w = sim.windows(false, sim.z - c.forwardSpeed * since);
-    if (sim.cued && !sim.pumpUsed && since < w.good) return { t: -since, w, jump: false, dir: sim.apexDir, s: this.turnS, from: this.turnS };
+    const w = sim.windows(sim.z - c.forwardSpeed * since);
+    if (sim.cued && !sim.pumpUsed && since < w.good - c.lead) return { t: -since - c.lead, w, jump: false, dir: sim.apexDir, s: this.turnS, from: this.turnS };
     const next = sim.predict(0.6), way = Math.sign(sim.v);
     if (!next || sim.dir === -way || (next.lip && sim.dir !== way)) return null;
     this.turnS = next.s;
-    return { t: next.t, w: sim.windows(next.lip, sim.z + c.forwardSpeed * next.t), jump: next.lip, dir: -way, s: Math.min(lip, Math.abs(next.s)) * way, from: next.from };
+    return { t: next.t - c.lead, w: sim.windows(sim.z + c.forwardSpeed * next.t), jump: next.lip, dir: -way, s: Math.min(lip, Math.abs(next.s)) * way, from: next.from };
   }
 
   scene(sim) {
@@ -289,15 +287,16 @@ export class View {
 
   stars(r, sim) {
     if (sim.mode !== 'air') return;
+    const { c } = sim;
     for (const [i, star] of sim.stars.entries()) {
       if (star.got) continue;
-      // They pop in one after another as the view pulls back.
-      const grow = Math.max(0, Math.min(1, this.zoom * 2.2 - i * 0.12));
-      if (!grow) continue;
+      // They come out of the haze as the rider climbs towards them.
+      const shows = sim.starShows(star);
+      if (!shows) continue;
       const [u, v, w, h] = PROPS[star.big ? 'bigstar' : 'star'];
-      const size = PX * (star.big ? 1.7 : 1.15) * grow, bob = this.calm ? 0 : Math.sin(sim.t * 5 + i) * 0.06;
-      r.billboard(this.starX(sim, star), sim.c.radius + star.h + bob, sim.z - star.z, w * size, h * size, [u, v, w, h],
-        [1, 1, 1, 1], this.calm ? 0 : Math.sin(sim.t * 3 + i * 0.7) * 0.15);
+      const size = PX * (star.big ? 1.7 : 1.15), bob = this.calm ? 0 : Math.sin(sim.t * 5 + i) * 0.06;
+      r.billboard(this.starX(sim, star), c.radius + star.h + bob, sim.z - star.z, w * size, h * size, [u, v, w, h],
+        [1, 1, 1, shows], this.calm ? 0 : Math.sin(sim.t * 3 + i * 0.7) * 0.15);
     }
   }
 

@@ -28,9 +28,9 @@ A timing cue shows the moment to act: purple for a switch, orange for a jump, ye
 
 The snow sets how exact perfect has to be, and the bright band shrinks to match: powder is widest, then groomed, choppy and ice. Each looks different, so you can see it coming. `window` in `src/config.js` scales them all, and is the number for progression to grow.
 
-Jumps higher than about 3 m pull the view back to show a trail of stars. Each is worth more than the last, a perfect jump adds a big one at the top, and they only count if you land.
+Stars hang high above the lip (`starFrom`), out of sight. Good jumps build on each other, and after six or more in a row you climb high enough for the view to pull back and the stars to come out of the haze. Each is worth more than the last, a perfect jump finds a big one at its peak, and they only count if you land.
 
-The timing cue is drawn slightly ahead (`screenDelay`) to cancel the delay of the screen and touch panel, so acting on what you see is on time. Letting go inside the good zone launches on that step, even from just below the lip.
+The bar is exactly what is graded: it stops where the marker was, and nothing on it moves back. The perfect moment sits slightly before the lip (`lead`), and letting go inside the good zone launches on that step, so the jump leaves as you let go.
 
 ## Code
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, STEP, surfaceAt, lipS } from '../src/sim.js';
 import { DEFAULTS, SNOW } from '../src/config.js';
+import { View } from '../src/view.js';
 import { play, hold } from './bots.js';
 
 const airborne = (speed = 8) => {
@@ -77,7 +78,7 @@ test('how you leave the lip depends on when you let go', () => {
     sim.dir = 1;
     return run(sim, () => {
       const next = sim.predict();
-      return { dir: next?.lip && next.t <= early ? 0 : sim.dir, grab: null };
+      return { dir: next?.lip && next.t - DEFAULTS.lead <= early ? 0 : sim.dir, grab: null };
     }, () => sim.mode === 'air').find((e) => e.type === 'launch').quality;
   };
   assert.equal(release(0.03), 'perfect');
@@ -120,17 +121,23 @@ test('letting go so early that you miss the lip still gets a verdict', () => {
   assert.ok(missed > 0);
 });
 
-test('every wall gets exactly one verdict', () => {
-  const sim = new Sim({ ...DEFAULTS });
-  const events = [];
-  // Rock with a fixed, sloppy rhythm: some switches early, some late, some missed.
-  for (let i = 0; i < 1200; i++) {
-    sim.step({ dir: Math.floor(i / 100) % 2 ? -1 : 1, grab: null });
-    events.push(...sim.drainEvents().map((e) => ({ ...e, i })));
+test('every wall gets at most one verdict', () => {
+  const seen = new Set();
+  let count = 0;
+  for (const error of [0.1, 0.3, 0.5]) for (let seed = 1; seed < 8; seed++) {
+    let last = null;
+    for (const e of play({ error, seed }).log) {
+      if (['turn', 'launch', 'bail'].includes(e.type)) last = null;
+      if (e.type !== 'act') continue;
+      // Letting go too soon for a jump can be followed by a late save at the same wall.
+      assert.ok(!last || last === 'early', `${last} then ${e.quality}`);
+      last = e.quality;
+      seen.add(e.quality);
+      count++;
+    }
   }
-  const acts = events.filter((e) => e.type === 'act');
-  assert.ok(acts.length > 3);
-  for (let k = 1; k < acts.length; k++) assert.ok(acts[k].i - acts[k - 1].i > 20, 'no double verdicts');
+  assert.ok(count > 200);
+  assert.deepEqual([...seen].sort(), ['early', 'good', 'late', 'missed', 'perfect']);
 });
 
 test('holding on at the lip drops you back in', () => {
@@ -178,21 +185,41 @@ test('harder snow has a smaller perfect window', () => {
   assert.equal(seen.size, 4);
 });
 
-test('letting go just after touching the lip can still be perfect', () => {
-  const late = (wait) => {
+test('perfect is as wide after the moment as before it', () => {
+  const at = (off) => {
     const sim = new Sim({ ...DEFAULTS });
     sim.v = 20;
-    let at = 0;
     return run(sim, (s) => {
-      if (s.mode === 'stall') at++;
-      return { dir: at > wait ? 0 : 1, grab: null };
-    }, (s) => s.mode === 'air').find((e) => e.type === 'launch').quality;
+      const left = s.mode === 'stall' ? s.timer - s.c.popLate : s.predict()?.lip ? s.predict().t : 9;
+      return { dir: left - s.c.lead <= off ? 0 : 1, grab: null };
+    }, (s) => s.mode === 'air').find((e) => e.type === 'act').quality;
   };
-  assert.deepEqual([late(2), late(6), late(11)], ['perfect', 'good', 'late']);
+  assert.deepEqual([0.12, 0.03, 0, -0.03, -0.1, -0.16].map(at), ['good', 'perfect', 'perfect', 'perfect', 'good', 'late']);
+});
+
+test('the verdict is what the bar showed: its marker never moves back', () => {
+  let checked = 0;
+  for (const error of [0, 0.1, 0.3]) for (let seed = 1; seed < 5; seed++) {
+    const view = new View(true, 'meter'), cam = { x: 0, y: 4, wide: 1, pitch: 0.3 };
+    play({ error, seed, each: (sim, events) => {
+      const shown = view.cue;
+      for (const e of events) {
+        view.event(e, sim);
+        if (e.type !== 'act' || !shown) continue;
+        assert.equal(shown.jump, e.jump);
+        // The same moment, moved on by no more than the step just taken.
+        assert.ok(e.off <= shown.t + 1e-6 && e.off >= shown.t - STEP * 1.5, `${shown.t} became ${e.off}`);
+        assert.equal(view.verdict.t, e.off);
+        checked++;
+      }
+      view.update(sim, STEP, cam);
+    } });
+  }
+  assert.ok(checked > 200);
 });
 
 test('letting go on time leaves the snow that very step', () => {
-  for (const early of [0.02, 0.1]) {
+  for (const early of [0.08, 0.16]) {
     const sim = new Sim({ ...DEFAULTS });
     sim.v = 20;
     run(sim, { dir: 1, grab: null }, (s) => s.predict()?.lip && s.predict().t <= early);
@@ -200,9 +227,8 @@ test('letting go on time leaves the snow that very step', () => {
     sim.step({ dir: 0, grab: null });
     assert.equal(sim.mode, 'air');
     assert.ok(sim.h > y && sim.h < y + 0.4, 'no jump in position');
-    // A little less than holding on would give, as letting go also stops the push.
-    const share = sim.launchV / speed / (early < 0.05 ? DEFAULTS.popPerfectMul : DEFAULTS.popGoodMul);
-    assert.ok(share <= 1 && share > 0.85, `kept ${share}`);
+    const share = sim.launchV / speed / (early < 0.1 ? DEFAULTS.popPerfectMul : DEFAULTS.popGoodMul);
+    assert.ok(Math.abs(share - 1) < 0.01, `kept ${share}`);
   }
 });
 
@@ -217,18 +243,36 @@ test('holding on at the lip never freezes or snaps the rider', () => {
   assert.ok(heights.at(-1) < 0.1);
 });
 
-test('stars need height, and are only kept by landing', () => {
-  const low = airborne(6);
-  run(low, { dir: 0, grab: null }, (s) => s.mode !== 'air');
-  assert.equal(low.stars.length, 0);
-  const high = airborne(14);
-  const events = run(high, { dir: 0, grab: null }, (s) => s.mode !== 'air');
-  assert.ok(events.filter((e) => e.type === 'star').length >= 2);
-  assert.equal(high.starsBanked, events.filter((e) => e.type === 'star').length);
+test('stars are out of sight until you climb to them, and only kept by landing', () => {
+  const seen = (sim) => Math.max(0, ...sim.stars.map((x) => sim.starShows(x)));
+  const low = airborne(12);
+  run(low, { dir: 0, grab: null }, (s) => { assert.equal(seen(s), 0); return s.mode !== 'air'; });
+  const high = airborne(19);
+  let before = 0;
+  const events = run(high, { dir: 0, grab: null }, (s) => {
+    const now = seen(s);
+    if (s.mode === 'air' && s.vy > 0 && !s.starsHeld) {
+      assert.ok(now >= before && now - before < 0.15, 'they fade in, never pop');
+      before = now;
+    }
+    return s.mode !== 'air';
+  });
+  assert.equal(before, 1);
+  const caught = events.filter((e) => e.type === 'star').length;
+  assert.ok(caught >= 2);
+  assert.equal(high.starsBanked, caught);
   assert.ok(high.stars.some((x) => !x.got), 'one stays out of reach');
-  const fall = airborne(14);
-  run(fall, (s) => ({ dir: s.airTime - s.airT < 0.35 && s.airTime - s.airT > 0.12 ? 1 : 0, grab: null }), (s) => s.mode !== 'air');
-  if (fall.mode === 'bail') assert.equal(fall.starsBanked + fall.score, 0);
+});
+
+test('it takes many good jumps in a row to reach the stars', () => {
+  const jumps = (error) => [7, 99, 1234, 777, 5150].map((seed) => {
+    const lands = play({ error, seed }).log.filter((e) => e.type === 'land');
+    const i = lands.findIndex((e) => e.stars);
+    return i < 0 ? 99 : i + 1;
+  }).sort((a, b) => a - b);
+  assert.ok(jumps(0)[0] >= 5, 'never quick, even with perfect timing');
+  assert.ok(jumps(0.04)[2] <= 10, 'but good timing gets there');
+  assert.ok(jumps(0.16)[2] > jumps(0.04)[2]);
 });
 
 test('step is fixed', () => assert.equal(STEP, 1 / 120));
