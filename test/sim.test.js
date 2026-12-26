@@ -23,13 +23,18 @@ test('the lip is at the top of a vertical wall', () => {
 
 test('holding one direction never gets you out of the pipe', () => {
   const sim = hold(1, 30);
-  assert.equal(sim.landed, 0);
-  assert.ok(sim.energy < 1);
+  assert.equal(sim.landed + sim.bails, 0);
+  assert.ok(!sim.drainEvents().some((e) => e.type === 'launch'));
 });
 
-test('pumping in rhythm reaches the air within ten seconds', () => {
+test('a run starts high on the wall and moves at once', () => {
+  assert.ok(new Sim({ ...DEFAULTS }).energy > 0.4);
+  assert.ok(hold(1, 1).v > 6);
+});
+
+test('pumping in rhythm reaches the air within six seconds', () => {
   const { log } = play();
-  assert.ok(log.find((e) => e.type === 'launch').t < 10);
+  assert.ok(log.find((e) => e.type === 'launch').t < 6);
   assert.ok(log.some((e) => e.type === 'pump' && e.quality === 'perfect'));
 });
 
@@ -48,7 +53,7 @@ test('a run always finishes with finite numbers', () => {
 
 test('how you leave the lip depends on when you let go', () => {
   const release = (early) => {
-    const sim = new Sim({ ...DEFAULTS });
+    const sim = new Sim({ ...DEFAULTS, dropIn: 0 });
     sim.v = 12;
     sim.dir = 1;
     return run(sim, () => {
@@ -62,7 +67,7 @@ test('how you leave the lip depends on when you let go', () => {
 });
 
 test('holding on at the lip drops you back in', () => {
-  const sim = new Sim({ ...DEFAULTS });
+  const sim = new Sim({ ...DEFAULTS, dropIn: 0 });
   sim.v = 12;
   const events = run(sim, { dir: 1, grab: null }, () => sim.v < 0 && sim.mode === 'ride');
   assert.ok(events.some((e) => e.type === 'liptap'));

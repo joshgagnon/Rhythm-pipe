@@ -4,9 +4,15 @@ export const DEFAULTS = {
   flatHalf: 2,
   radius: 4,
 
+  // Floating stick, in screen pixels
+  stickDead: 12, // slide this far from where you touched to steer
+  stickReach: 40, // the stick follows your thumb beyond this, so turning back is always quick
+
   // Riding
   gravity: 12,
   pump: 2.3, // push from holding a direction
+  slowBoost: 1, // extra push when slow: 1 doubles it at a standstill, fading out at jump speed
+  dropIn: 0.75, // where a run starts, as a share of the way up the wall
   drag: 0.0205, // quadratic, sets the top speed
   forwardSpeed: 6.5,
   runLength: 420,
@@ -45,6 +51,10 @@ export const DEFAULTS = {
 // Sliders in the Tune panel: key, label, min, max, step
 export const TUNABLES = [
   ['pump', 'Push strength', 0.5, 5, 0.1],
+  ['slowBoost', 'Extra push when slow', 0, 3, 0.1],
+  ['dropIn', 'Drop-in height', 0, 0.95, 0.05],
+  ['stickDead', 'Stick dead zone', 4, 40, 1],
+  ['stickReach', 'Stick reach', 20, 90, 1],
   ['gravity', 'Pipe gravity', 6, 20, 0.5],
   ['drag', 'Drag', 0, 0.04, 0.0005],
   ['pumpPerfectBoost', 'Perfect push boost', 0, 2.5, 0.1],

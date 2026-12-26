@@ -14,13 +14,13 @@ node tools/tune.js     # how a run goes for players of different skill
 
 | | Touch | Keyboard |
 |---|---|---|
-| Push left or right | Hold that half of the screen | Arrow keys, or A and D |
-| Jump | Let go as you reach the lip | Same |
-| Spin, in the air | Hold a side | Same |
+| Push left or right | Touch anywhere and slide that way | Arrow keys, or A and D |
+| Jump | Lift, or return to the middle, as you reach the lip | Same |
+| Spin, in the air | Slide and hold | Same |
 | Grab, in the air | Hold Indy, Melon or Method | J, K, L |
 | Pause | Button | P or Esc |
 
-1. **Pump.** Hold the side you are riding towards and switch sides as you turn at the top of the wall. Well-timed switches add speed.
+1. **Pump.** You start high on the left wall; steer right to drop in. Steer the way you are riding and reverse as you turn at the top of the wall. Well-timed switches add speed.
 2. **Pop.** Past the Jump mark on the gauge you have enough speed to leave the pipe. Hold up the wall and let go just before the lip. Hold on too long and you tap the lip and drop back in.
 3. **Trick.** Spin and grab, then let go so the board lines up before you land.
 

@@ -43,6 +43,13 @@ export class Sim {
       landed: 0, bails: 0,
       events: [],
     });
+    // Drop in from the left wall. Steering right straight away counts as a timed push.
+    const { c } = this;
+    this.s = -(c.flatHalf + (lipS(c) - c.flatHalf) * c.dropIn);
+    this.side = -1;
+    this.apexT = 0;
+    this.apexDir = 1;
+    this.pumpUsed = false;
   }
 
   emit(type, data = {}) {
@@ -96,7 +103,9 @@ export class Sim {
 
   accel(s, v, dir) {
     const { c } = this;
-    return -c.gravity * Math.sin(slopeAt(c, s)) + dir * c.pump - c.drag * v * Math.abs(v);
+    const energy = (v * v / 2 + c.gravity * surfaceAt(c, s)[1]) / (c.gravity * c.radius);
+    const pump = c.pump * (1 + c.slowBoost * Math.max(0, 1 - energy));
+    return -c.gravity * Math.sin(slopeAt(c, s)) + dir * pump - c.drag * v * Math.abs(v);
   }
 
   ride(dt) {
@@ -234,7 +243,7 @@ export class Sim {
   bail(dt) {
     const { c } = this;
     this.timer -= dt;
-    const rest = this.side * (c.flatHalf + c.radius * 0.7);
+    const rest = this.side * (c.flatHalf + c.radius * 1);
     this.s += (rest - this.s) * Math.min(1, dt * 3);
     if (this.timer <= 0) {
       this.mode = 'ride';

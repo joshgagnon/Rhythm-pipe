@@ -24,7 +24,7 @@ const sim = new Sim(config);
 const view = new View(calm);
 const audio = new Audio();
 const grabButtons = [...document.querySelectorAll('[data-grab]')];
-const input = new Input($('touch'), grabButtons);
+const input = new Input($('touch'), grabButtons, config);
 let renderer;
 try {
   renderer = new Renderer($('view'));
@@ -36,6 +36,7 @@ try {
 
 // ---- Screens: demo (behind the title), play, pause, results
 let screen = 'demo';
+let waiting = false; // at the top of a run, until the player drops in
 let best = store.get('best', 0);
 let lessons = store.get('lessons', 0);
 
@@ -57,6 +58,8 @@ function ride() {
   view.reset();
   $('callout').replaceChildren();
   shownScore = 0;
+  owed = 0;
+  waiting = true;
   show('play');
 }
 
@@ -159,12 +162,13 @@ function announce(e) {
 
 // Hints follow what the player is doing until they have landed a few tricks.
 function hint() {
+  if (waiting) return 'Touch anywhere and slide right to drop in';
   if (lessons >= 3) return '';
-  if (sim.mode === 'air') return sim.airTime - sim.airT < 0.6 ? 'Let go and land' : 'Hold a side to spin, hold a grab';
+  if (sim.mode === 'air') return sim.airTime - sim.airT < 0.6 ? 'Let go and land' : 'Slide to spin, hold a grab';
   if (sim.mode !== 'ride') return '';
-  if (sim.energy < 0.05) return 'Hold right to get moving';
-  if (sim.energy >= 1 || view.next?.lip) return 'Hold up the wall, let go as the ring closes';
-  return 'Switch sides as the ring closes';
+  if (sim.energy < 0.05) return 'Slide right to get moving';
+  if (sim.energy >= 1 || view.next?.lip) return 'Keep pushing, let go as the ring closes';
+  return 'Slide the other way as the ring closes';
 }
 
 const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
@@ -177,8 +181,12 @@ function hud(state) {
   $('gauge').firstChild.style.transform = `scaleX(${Math.min(1, sim.energy / 2)})`;
   $('gauge').classList.toggle('ready', sim.energy >= 1);
   document.body.classList.toggle('air', sim.mode === 'air');
-  $('padLeft').classList.toggle('on', state.dir < 0);
-  $('padRight').classList.toggle('on', state.dir > 0);
+  // At rest the stick waits bottom centre as a reminder; it jumps to your thumb.
+  const k = input.stick, at = k || { x: innerWidth / 2, y: innerHeight - 110, dx: state.dir * config.stickReach, dy: 0 };
+  $('stick').style.transform = `translate(${at.x}px, ${at.y}px)`;
+  $('stick').firstChild.style.transform = `translate(${at.dx}px, ${at.dy}px)`;
+  $('stick').classList.toggle('rest', !k);
+  $('stick').classList.toggle('on', state.dir !== 0);
   for (const b of grabButtons) b.classList.toggle('on', state.grab === b.dataset.grab);
   set($('hint'), hint());
 }
@@ -204,7 +212,9 @@ function frame(now) {
   if (screen === 'play' || screen === 'demo') {
     const demo = screen === 'demo';
     const state = input.read();
-    for (owed += dt; owed >= STEP; owed -= STEP) {
+    if (waiting && state.dir > 0) waiting = false;
+    if (!demo && waiting) owed = 0;
+    else for (owed += dt; owed >= STEP; owed -= STEP) {
       sim.step(demo ? autopilot() : state);
       for (const e of sim.drainEvents()) {
         view.event(e, sim);
